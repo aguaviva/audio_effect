@@ -58,6 +58,22 @@ void ClipArrangement::move(int channel, int index, int64_t start) {
     }
 }
 
+int ClipArrangement::move_to_channel(int channel, int index, int destination, int64_t start) {
+    if (channel == destination) {
+        move(channel, index, start);
+        return index;
+    }
+
+    ArrangedClip clip = std::move(channels_[channel].clips[index]);
+    clip.start = std::max<int64_t>(start, 0);
+    std::vector<ArrangedClip>& source = channels_[channel].clips;
+    source.erase(source.begin() + index);
+    std::vector<ArrangedClip>& target = channels_[destination].clips;
+    target.push_back(std::move(clip));
+    ++revision_;
+    return static_cast<int>(target.size()) - 1;
+}
+
 void ClipArrangement::trim_start(int channel, int index, int64_t start) {
     ArrangedClip& c = channels_[channel].clips[index];
     if (c.frames() == 0) {

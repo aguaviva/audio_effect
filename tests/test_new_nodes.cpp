@@ -7,6 +7,7 @@
 #include "dsp/gen_midi.hpp"
 #include "dsp/guitar_pedals.hpp"
 #include "dsp/mixer.hpp"
+#include "dsp/midi_clip_player.hpp"
 #include "dsp/noise_gate.hpp"
 #include "dsp/preamp.hpp"
 #include "dsp/simple_reverb.hpp"
@@ -16,10 +17,12 @@
 #include "dsp/white_noise.hpp"
 #include "audio/sink_clock.hpp"
 #include "model/clip_clipboard.hpp"
+#include "model/midi_clip_arrangement.hpp"
 #include "model/clip_snap.hpp"
 #include "model/tempo_grid.hpp"
 #include "model/waveform_peaks.hpp"
 #include "nodes/multi_wav_generator.hpp"
+#include "nodes/multi_midi_generator.hpp"
 #include "graph/audio_graph.hpp"
 #include "graph/graph_processor.hpp"
 #include "graph/node_registry.hpp"
@@ -29,6 +32,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -60,7 +64,7 @@ TEST(registry_resolves_module_names_and_pins) {
     CHECK(!make_module("dry_wet_mix")->bypassable());
     CHECK(make_module("preamp")->bypassable());
     for (const char* name : {"white_noise", "wav_player", "chord_generator", "audio_input",
-                             "multi_wav"}) {
+                             "multi_wav", "multi_midi"}) {
         CHECK(!make_module(name)->bypassable());
     }
     CHECK_STREQ(node_label(*make_module("pitch_detector")), "Pitch Detector");
@@ -374,6 +378,26 @@ TEST(timeline_track_holds_trimmed_clips_from_several_files) {
     reset_transport();
 }
 
+TEST(multi_wav_clip_can_move_between_lanes) {
+    MultiWavGenerator node;
+    CHECK(node.load(R"({"channels":2})"));
+    CHECK_EQ(add_file(node, 0, kDefaultWavPath, 100), 0);
+
+    ClipArrangement& tracks = node.arrangement();
+    tracks.trim_start(0, 0, 120);
+    tracks.trim_end(0, 0, 160);
+    const int moved = tracks.move_to_channel(0, 0, 1, 240);
+    CHECK_EQ(moved, 0);
+    CHECK(tracks.clips(0).empty());
+    CHECK_EQ(tracks.clips(1).size(), static_cast<size_t>(1));
+    const ArrangedClip& clip = tracks.clips(1)[0];
+    CHECK(clip.path == kDefaultWavPath);
+    CHECK_EQ(clip.start, static_cast<int64_t>(240));
+    CHECK_EQ(clip.offset, static_cast<int64_t>(20));
+    CHECK_EQ(clip.frames(), static_cast<int64_t>(40));
+    node.sync();
+}
+
 TEST(multi_wav_has_a_pin_and_lane_per_channel) {
     MultiWavGenerator node;
     CHECK(node.load("{}"));
@@ -436,6 +460,114 @@ TEST(multi_wav_has_a_pin_and_lane_per_channel) {
     node.set_channel_count(100);
     CHECK_EQ(node.output_count(), MultiWavGenerator::kMaxChannels);
     reset_transport();
+}
+
+TEST(midi_clip_arrangement_trims_moves_and_roundtrips) {
+    MidiClipArrangement arrangement(2);
+    arrangement.set_program(1, 40);
+
+    ArrangedMidiClip source;
+    source.label = "Lead";
+    source.start = 2.0;
+    source.length = 4.0;
+    source.notes = {{60, 0.5, 1.0, 90}, {64, 2.0, 1.5, 110}};
+    CHECK_EQ(arrangement.add(0, source), 0);
+
+    arrangement.trim_start(0, 0, 3.0);
+    const ArrangedMidiClip& trimmed = arrangement.clips(0)[0];
+    CHECK_NEAR(trimmed.start, 3.0, 1e-9);
+    CHECK_NEAR(trimmed.offset, 1.0, 1e-9);
+    CHECK_NEAR(trimmed.length, 3.0, 1e-9);
+    arrangement.trim_end(0, 0, 4.0);
+    CHECK_NEAR(arrangement.clips(0)[0].length, 1.0, 1e-9);
+
+    const int duplicate = arrangement.duplicate(0, 0);
+    CHECK_EQ(duplicate, 1);
+    CHECK_NEAR(arrangement.clips(0)[duplicate].start, 4.0, 1e-9);
+    CHECK_EQ(arrangement.move_to_channel(0, 0, 1, 6.0), 0);
+    CHECK_EQ(arrangement.clips(0).size(), static_cast<size_t>(1));
+    CHECK_NEAR(arrangement.clips(0)[0].start, 4.0, 1e-9);
+    CHECK_NEAR(arrangement.clips(1)[0].start, 6.0, 1e-9);
+    CHECK_NEAR(arrangement.clips(1)[0].offset, 1.0, 1e-9);
+    CHECK_EQ(arrangement.program(1), 40);
+
+    MidiClipArrangement loaded;
+    CHECK(loaded.load(arrangement.save()));
+    CHECK_EQ(loaded.channel_count(), 2);
+    CHECK_EQ(loaded.program(1), 40);
+    CHECK_EQ(loaded.clips(1).size(), static_cast<size_t>(1));
+    CHECK(loaded.clips(1)[0].label == "Lead");
+    CHECK_EQ(loaded.clips(1)[0].notes.size(), static_cast<size_t>(2));
+    CHECK_NEAR(loaded.clips(1)[0].notes[1].start, 2.0, 1e-6);
+}
+
+TEST(midi_clip_arrangement_edits_piano_roll_notes) {
+    MidiClipArrangement arrangement(1);
+    ArrangedMidiClip clip;
+    clip.label = "MIDI Track";
+    clip.length = 4.0;
+    const int index = arrangement.add(0, clip);
+
+    const MidiClipNote note{64, 4.0, 1.0, 100};
+    arrangement.edit_note(0, index, note, true);
+    CHECK_EQ(arrangement.clips(0)[index].notes.size(), static_cast<size_t>(1));
+    CHECK_NEAR(arrangement.clips(0)[index].length, 5.0, 1e-9);
+    arrangement.edit_note(0, index, note, false);
+    CHECK(arrangement.clips(0)[index].notes.empty());
+}
+
+TEST(multi_midi_has_channel_outputs_and_persists_instruments) {
+    MultiMidiGenerator node;
+    CHECK(node.load("{}"));
+    CHECK_EQ(node.channel_count(), MultiMidiGenerator::kDefaultChannels);
+    CHECK_EQ(node.output_count(), MultiMidiGenerator::kDefaultChannels);
+    CHECK_EQ(node.input_count(), 0);
+    CHECK(!node.needs_control_lock());
+
+    node.arrangement().set_program(0, 73);
+    ArrangedMidiClip clip;
+    clip.label = "Flute line";
+    clip.length = 2.0;
+    clip.notes = {{72, 0.0, 1.0, 100}};
+    node.arrangement().add(0, clip);
+
+    MultiMidiGenerator loaded;
+    CHECK(loaded.load(node.save()));
+    CHECK_EQ(loaded.arrangement().program(0), 73);
+    CHECK_EQ(loaded.arrangement().clips(0).size(), static_cast<size_t>(1));
+    CHECK_EQ(loaded.arrangement().clips(0)[0].notes[0].pitch, 72);
+    loaded.set_channel_count(99);
+    CHECK_EQ(loaded.channel_count(), MultiMidiGenerator::kMaxChannels);
+    CHECK_EQ(loaded.output_count(), MultiMidiGenerator::kMaxChannels);
+}
+
+TEST(midi_clip_player_renders_soundfont_notes) {
+    std::string error;
+    auto rack = std::make_unique<MidiSynthRack>(
+        "third_party/fluidsynth/sf2/VintageDreamsWaves-v2.sf2", 1, 48000.0f, error);
+    CHECK(error.empty());
+    CHECK_EQ(rack->channel_count(), 1);
+
+    MidiClipSchedule schedule;
+    schedule.programs = {0};
+    schedule.spans.resize(1);
+    schedule.spans[0].push_back({0.0, 1.0, 60, 100});
+    schedule.events.resize(1);
+    schedule.events[0] = {{0.0, 60, 100, true}, {1.0, 60, 0, false}};
+
+    MidiClipPlayer player;
+    player.publish_rack(std::move(rack));
+    player.publish_schedule(std::move(schedule));
+    std::vector<float> output(2048 * 2, 0.0f);
+    float* outputs[] = {output.data()};
+    player.render(outputs, 1, 0, output.size() / 2);
+
+    float energy = 0.0f;
+    for (float sample : output) {
+        energy += sample * sample;
+    }
+    CHECK(energy > 1.0e-8f);
+    player.collect();
 }
 
 TEST(removing_channels_drops_their_links) {

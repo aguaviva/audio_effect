@@ -116,6 +116,7 @@ void ClipLaneEditor::draw(Timeline& timeline, ClipArrangement& arrangement,
     const int64_t mouse = static_cast<int64_t>(timeline.MouseSeconds() * sample_rate_);
     if (drag_channel_ >= arrangement.channel_count()) {
         dragging_ = Grab::None;
+        preview_channel_ = -1;
     }
     int hovered_channel = -1;
     for (int ch = 0; ch < arrangement.channel_count(); ++ch) {
@@ -151,8 +152,15 @@ void ClipLaneEditor::draw(Timeline& timeline, ClipArrangement& arrangement,
         }
 
         const bool hovered = timeline.LaneHovered();
+        const ImVec2 mouse_position = ImGui::GetIO().MousePos;
+        const ImVec2 lane_min = timeline.LaneMin();
+        const ImVec2 lane_max = timeline.LaneMax();
+        const bool mouse_in_lane = mouse_position.x >= lane_min.x &&
+                                   mouse_position.x < lane_max.x &&
+                                   mouse_position.y >= lane_min.y &&
+                                   mouse_position.y < lane_max.y;
         const Hit hit = hovered ? hit_test(arrangement, ch, mouse, frames_per_pixel) : Hit{};
-        if (hovered) {
+        if (hovered || (dragging_ == Grab::Body && mouse_in_lane)) {
             hovered_channel = ch;
         }
         if (timeline.LaneActivated()) {
@@ -163,12 +171,32 @@ void ClipLaneEditor::draw(Timeline& timeline, ClipArrangement& arrangement,
                 drag_channel_ = ch;
                 drag_index_ = hit.index;
                 grab_frame_ = mouse - (hit.part == Grab::End ? c.end() : c.start);
+                if (hit.part == Grab::Body) {
+                    preview_channel_ = ch;
+                    preview_start_ = c.start;
+                }
             }
+        }
+        if (dragging_ == Grab::Body && mouse_in_lane &&
+            (ImGui::IsMouseDown(ImGuiMouseButton_Left) ||
+             ImGui::IsMouseReleased(ImGuiMouseButton_Left)) &&
+            drag_channel_ >= 0 && drag_channel_ < arrangement.channel_count() &&
+            drag_index_ >= 0 &&
+            drag_index_ < static_cast<int>(arrangement.clips(drag_channel_).size())) {
+            const ArrangedClip& clip = arrangement.clips(drag_channel_)[drag_index_];
+            const ClipSnap snap{arrangement, song_grid(), sample_rate_,
+                                static_cast<int64_t>(kSnapPixels * frames_per_pixel)};
+            preview_channel_ = ch;
+            preview_start_ = snap.start(std::max<int64_t>(mouse - grab_frame_, 0), clip.frames(),
+                                        drag_channel_, drag_index_);
         }
         const bool dragging_here = dragging_ != Grab::None && drag_channel_ == ch &&
                                    drag_index_ < static_cast<int>(clips.size());
-        if (dragging_here && !timeline.LaneActive()) {
+        if (dragging_here && !timeline.LaneActive() &&
+            !ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+            !ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
             dragging_ = Grab::None;
+            preview_channel_ = -1;
         } else if (dragging_here) {
             timeline.ClaimLane();
             const int64_t at = mouse - grab_frame_;
@@ -176,9 +204,6 @@ void ClipLaneEditor::draw(Timeline& timeline, ClipArrangement& arrangement,
                                 static_cast<int64_t>(kSnapPixels * frames_per_pixel)};
             switch (dragging_) {
             case Grab::Body:
-                arrangement.move(ch, drag_index_,
-                                 snap.start(std::max<int64_t>(at, 0), clips[drag_index_].frames(),
-                                            ch, drag_index_));
                 break;
             case Grab::Start:
                 arrangement.trim_start(ch, drag_index_, snap.edge(at, ch, drag_index_));
@@ -207,7 +232,8 @@ void ClipLaneEditor::draw(Timeline& timeline, ClipArrangement& arrangement,
 
         for (int i = 0; i < static_cast<int>(clips.size()); ++i) {
             const ArrangedClip& c = clips[i];
-            if (c.frames() == 0) {
+            if (c.frames() == 0 ||
+                (dragging_ == Grab::Body && drag_channel_ == ch && drag_index_ == i)) {
                 continue;
             }
             ClipStyle style;
@@ -219,7 +245,41 @@ void ClipLaneEditor::draw(Timeline& timeline, ClipArrangement& arrangement,
             draw_wav_clip(timeline, *c.wav, *c.peaks, static_cast<double>(c.start) / sample_rate_,
                           sample_rate_, style);
         }
+        if (dragging_ == Grab::Body && preview_channel_ == ch && drag_channel_ >= 0 &&
+            drag_channel_ < arrangement.channel_count() && drag_index_ >= 0 &&
+            drag_index_ < static_cast<int>(arrangement.clips(drag_channel_).size())) {
+            const ArrangedClip& clip = arrangement.clips(drag_channel_)[drag_index_];
+            if (clip.frames() > 0) {
+                ClipStyle style;
+                style.offset = static_cast<size_t>(clip.offset);
+                style.length = static_cast<size_t>(clip.frames());
+                style.label = leaf_of(clip.path);
+                style.highlight = true;
+                style.selected = true;
+                draw_wav_clip(timeline, *clip.wav, *clip.peaks,
+                              static_cast<double>(preview_start_) / sample_rate_,
+                              sample_rate_, style);
+            }
+        }
         timeline.EndTrack();
+    }
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+        if (dragging_ == Grab::Body && hovered_channel >= 0 &&
+            drag_channel_ >= 0 && drag_channel_ < arrangement.channel_count() &&
+            drag_index_ >= 0 &&
+            drag_index_ < static_cast<int>(arrangement.clips(drag_channel_).size())) {
+            int index = drag_index_;
+            if (preview_channel_ == drag_channel_) {
+                arrangement.move(drag_channel_, drag_index_, preview_start_);
+            } else if (preview_channel_ >= 0 &&
+                       preview_channel_ < arrangement.channel_count()) {
+                index = arrangement.move_to_channel(drag_channel_, drag_index_, preview_channel_,
+                                                    preview_start_);
+            }
+            select(preview_channel_, index);
+        }
+        dragging_ = Grab::None;
+        preview_channel_ = -1;
     }
     handle_keys(timeline, arrangement, hovered_channel);
     context_menu(arrangement);

@@ -8,9 +8,9 @@ class ClipArrangement;
 class Timeline;
 class WavLibrary;
 
-// Edits a ClipArrangement as timeline lanes, one per channel: drag a clip to move it or its
-// edges to trim it, right-click a lane to load a WAV there or paste, and Ctrl+C / X / V / D,
-// Delete as in the piano roll. Every edit snaps to the song's grid (see ClipSnap).
+// Edits a ClipArrangement as timeline lanes, one per channel: drag a clip to move it between
+// lanes or its edges to trim it, right-click a lane to load a WAV there or paste, and
+// Ctrl+C / X / V / D, Delete as in the piano roll. Every edit snaps to the song's grid.
 class ClipLaneEditor {
 public:
     explicit ClipLaneEditor(uint32_t sample_rate) : sample_rate_(sample_rate) {}
@@ -49,6 +49,8 @@ private:
     int drag_channel_ = -1;
     int drag_index_ = -1;
     int64_t grab_frame_ = 0; // mouse frame less the grabbed start or edge
+    int preview_channel_ = -1;
+    int64_t preview_start_ = 0;
     bool open_menu_ = false;
     int menu_channel_ = 0;
     int64_t menu_frame_ = 0;

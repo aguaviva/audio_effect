@@ -131,6 +131,8 @@ third_party/
 - GLFW and OpenGL development libraries.
 - On Linux: `libglfw3-dev` (miniaudio uses ALSA/Pulse/JACK via `dlopen`; no `libasound` link required).
 - On Windows: GLFW (vcpkg `glfw3` or system install).
+- Native builds compile the bundled FluidSynth submodule. Multi MIDI loads a General MIDI
+  SoundFont (`.sf2`) selected by the user at runtime; the SoundFont is not bundled.
 
 ### Commands (CMake — preferred)
 
@@ -147,6 +149,16 @@ cmake --build build
 ```
 
 On launch the app loads `assets/patches/default_patch.json`. Pass another graph path as the first argument to override: `./build/audio_effect_gui assets/patches/demo_patch.json`. **File > Reset Default** reloads `assets/patches/default_patch.json`. Run from the repo root so relative asset paths resolve.
+
+### Multi MIDI
+
+Load a MIDI file in a MIDI Generator node, open **View > Timeline**, and use a track's **Copy**
+button. In the Multi MIDI timeline, right-click a channel to create an empty track or paste a track
+(or use **Ctrl+V**), then drag, trim, or duplicate clips. Double-click a clip to edit its notes
+in the piano roll.
+Each channel has its own output pin and General MIDI
+instrument selector. Choose a `.sf2` SoundFont in the node; MIDI clips follow the shared project
+tempo grid. Multi MIDI is available in native builds with FluidSynth.
 
 ### Web build (Emscripten)
 

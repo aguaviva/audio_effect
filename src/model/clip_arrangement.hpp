@@ -42,6 +42,8 @@ public:
 
     int add(int channel, ArrangedClip clip);
     void move(int channel, int index, int64_t start);
+    // Moves a clip to another channel at start; returns its index in the destination.
+    int move_to_channel(int channel, int index, int destination, int64_t start);
     // Moves one edge, within the file and leaving at least a frame.
     void trim_start(int channel, int index, int64_t start);
     void trim_end(int channel, int index, int64_t end);

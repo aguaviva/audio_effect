@@ -10,9 +10,11 @@
 
 namespace {
 const ImU32 kClipBackground = IM_COL32(45, 75, 120, 255);
-const ImU32 kClipDragged = IM_COL32(70, 110, 170, 255);
+const ImU32 kClipDragged = IM_COL32(70, 110, 170, 100);
 const ImU32 kClipForeground = IM_COL32(150, 200, 255, 255);
+const ImU32 kClipDraggedForeground = IM_COL32(150, 200, 255, 110);
 const ImU32 kClipLabel = IM_COL32(220, 230, 240, 200);
+const ImU32 kClipDraggedLabel = IM_COL32(220, 230, 240, 120);
 const ImU32 kClipOutline = IM_COL32(255, 255, 255, 230);
 } // namespace
 
@@ -53,11 +55,12 @@ void draw_wav_clip(Timeline& timeline, const WavClip& clip, const WaveformPeaks&
         const auto [lo, hi] = peaks.range(clip, offset + static_cast<size_t>(begin),
                                           offset + static_cast<size_t>(std::max(stop, begin + 1)));
         draw->AddLine(ImVec2(x + 0.5f, mid - hi * half), ImVec2(x + 0.5f, mid - lo * half + 1.0f),
-                      kClipForeground);
+                      style.highlight ? kClipDraggedForeground : kClipForeground);
     }
     if (style.label && style.label[0] && x1 - x0 > 24.0f) {
         draw->PushClipRect(box_min, box_max, true);
-        draw->AddText(ImVec2(std::max(x0, lane_min.x) + 4.0f, top + 3.0f), kClipLabel, style.label);
+        draw->AddText(ImVec2(std::max(x0, lane_min.x) + 4.0f, top + 3.0f),
+                      style.highlight ? kClipDraggedLabel : kClipLabel, style.label);
         draw->PopClipRect();
     }
     if (style.selected) {

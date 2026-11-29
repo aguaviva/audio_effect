@@ -26,6 +26,7 @@ bool MidiSequencer::load(const std::string& path, const Instruments& instruments
     edits_ = &edits;
     generation_ = generation;
     tracks_ = static_cast<int>(std::min<uint32_t>(kMaxTracks, song_.GetTrackCount()));
+    midi_callbacks_.assign(song_.GetTrackCount(), {});
     for (int t = 0; t < tracks_; ++t) {
         Instrument* inst = instruments_[t];
         midi_callbacks_[t] = [inst](uint8_t* pdata, size_t n) { inst->send_midi(pdata, n); };
@@ -129,10 +130,9 @@ void MidiSequencer::seek(uint64_t target) {
     if (target < played_frames_) {
         rewind();
     }
-    std::array<MidiSendFunc, kMaxTracks> muted;
     const uint64_t target_us =
         target * 1000000 / std::max<uint32_t>(1, kSampleRate);
-    song_.seek(target_us, muted.data());
+    song_.seek(target_us);
     interval_remaining_frames_ = 0;
     played_frames_ = target;
     finished_ = target_us >= song_.get_total_us();

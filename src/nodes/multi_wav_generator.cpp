@@ -109,7 +109,7 @@ bool MultiWavGenerator::render_timeline(Timeline& timeline, const char* title) {
     std::snprintf(note, sizeof(note), "%d %s", arrangement_.channel_count(),
                   arrangement_.channel_count() == 1 ? "lane" : "lanes");
     timeline_title_row(timeline, title,
-                       "Drag a waveform to move it or its edges to trim it; it snaps to the "
+                       "Drag a waveform between lanes to move it or its edges to trim it; it snaps to the "
                        "grid and to other clips.\nRight-click a lane to load a WAV there or "
                        "paste.\nCtrl+C / X / V / D copy, cut, paste at the mouse and duplicate; "
                        "Delete removes.",

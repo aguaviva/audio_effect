@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <vector>
 
 class Instrument;
 
@@ -95,7 +96,7 @@ private:
     MidiNoteEditQueue* edits_ = nullptr;
     uint32_t generation_ = 0;
     std::atomic<bool> edit_error_{false};
-    std::array<MidiSendFunc, kMaxTracks> midi_callbacks_{};
+    std::vector<MidiSendFunc> midi_callbacks_;
     int tracks_ = 0;
     bool started_ = false;
 

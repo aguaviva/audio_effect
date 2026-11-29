@@ -48,6 +48,7 @@ public:
 private:
     void transport_row();
     void roll_button(int track);
+    void copy_track(int track);
 
     // UI thread.
     FilePicker picker_{"Load Midi", ".mid"};

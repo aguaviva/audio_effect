@@ -1,0 +1,16 @@
+{
+  "version":2,
+  "grid":{"numerator":4,"denominator":4,"division":4,"tempo":[{"beat":0.000000,"bpm":120.000000}]},
+  "nodes":[
+    {"id":1,"type":"multi_midi","x":566.000000,"y":31.000000,"params":{"bypassed":false,"soundfont_path":"/home/raul/Downloads/GeneralUser-GS.sf2","channels":4,"channel1_program":0,"channel1_clips":[{"label":"MIDI Track","start":5.000000,"offset":0.000000,"length":4.000000,"notes":[{"pitch":95,"velocity":100,"start":1.000000,"duration":1.000000}]}],"channel2_program":0,"channel2_clips":[],"channel3_program":0,"channel3_clips":[],"channel4_program":0,"channel4_clips":[]}},
+    {"id":2,"type":"mixer","x":893.000000,"y":29.000000,"params":{"bypassed":false,"gain_0":1.000000,"muted_0":false,"gain_1":1.000000,"muted_1":false,"gain_2":1.000000,"muted_2":false,"gain_3":1.000000,"muted_3":false,"gain_4":1.000000,"muted_4":false,"gain_5":1.000000,"muted_5":false,"gain_6":1.000000,"muted_6":false,"gain_7":1.000000,"muted_7":false}},
+    {"id":3,"type":"output","x":1223.000000,"y":81.000000,"params":{"bypassed":false,"device":"default","muted":false,"volume_db":0.000000}}
+  ],
+  "links":[
+    {"id":1,"from":2,"from_slot":0,"to":3,"to_slot":0},
+    {"id":2,"from":1,"from_slot":0,"to":2,"to_slot":0},
+    {"id":3,"from":1,"from_slot":1,"to":2,"to_slot":1},
+    {"id":4,"from":1,"from_slot":2,"to":2,"to_slot":2},
+    {"id":5,"from":1,"from_slot":3,"to":2,"to_slot":3}
+  ]
+}

@@ -8,6 +8,8 @@
 #include "dsp/transport.hpp"
 #include "imgui.h"
 #include "model/midi_import.hpp"
+#include "model/midi_clip_arrangement.hpp"
+#include "model/midi_clip_clipboard.hpp"
 #include "model/tempo_grid.hpp"
 #include "ui/message_box.hpp"
 #include "ui/timeline.hpp"
@@ -190,6 +192,21 @@ void Midi::roll_button(int track) {
     ImGui::PopID();
 }
 
+void Midi::copy_track(int track) {
+    const audio_effect::PianoRollEditor& roll = piano_rolls_[track];
+    ArrangedMidiClip clip;
+    clip.label = track_names_[track].empty()
+                     ? "Track " + std::to_string(track + 1)
+                     : track_names_[track];
+    clip.length = 0.0;
+    for (const audio_effect::PianoRollNote& note : roll.GetNotes()) {
+        clip.notes.push_back({note.pitch, note.startBeat, note.duration, note.velocity});
+        clip.length = std::max<double>(clip.length, note.startBeat + note.duration);
+    }
+    clip.length = std::max(clip.length, MidiClipArrangement::kMinimumLength);
+    midi_clip_clipboard::copy(clip);
+}
+
 bool Midi::render_timeline(Timeline& timeline, const char* title) {
     timeline_title_row(timeline, title, path_.c_str(), track_count_ == 0 ? "(no song)" : nullptr);
 
@@ -207,6 +224,15 @@ bool Midi::render_timeline(Timeline& timeline, const char* title) {
         std::snprintf(id, sizeof(id), "track%d", t);
         timeline.BeginTrack(id);
         roll_button(t);
+        ImGui::SameLine();
+        ImGui::PushID(t);
+        if (ImGui::SmallButton("Copy")) {
+            copy_track(t);
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Copy this MIDI track for pasting into Multi MIDI");
+        }
+        ImGui::PopID();
         ImGui::TextDisabled("%zu notes", roll.GetNotes().size());
         timeline_notes_.clear();
         for (const audio_effect::PianoRollNote& n : roll.GetNotes()) {
