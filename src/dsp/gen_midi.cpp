@@ -55,14 +55,13 @@ bool Midi::set_path(const std::string& path) {
     grid.set_time_signature(info.numerator, info.denominator);
     grid.set_tempo_map(info.tempo_map);
 
-    // The rolls keep the file's tempo map, as the sequencer plays it, even when the song grid's
-    // tempo is edited afterwards; their bars and snapping follow the grid.
+    // The piano rolls use the same song grid as the timeline.
     for (int t = 0; t < kTracks; t++) {
         audio_effect::PianoRollEditor& roll = piano_rolls_[t];
         roll.SetNoteEditCallback({});
         roll.ClearNotes();
         roll.SetTimeSignature(info.numerator, info.denominator);
-        roll.SetTempoMap(info.tempo_map);
+        roll.SetTempoMap(grid.tempo_map());
         roll.SetGridDivision(grid.division());
         if (t < track_count_) {
             track_names_[t] = info.track_names[t];
@@ -208,14 +207,14 @@ void Midi::copy_track(int track) {
 }
 
 bool Midi::render_timeline(Timeline& timeline, const char* title) {
+    const TempoGrid& grid = song_grid();
     timeline_title_row(timeline, title, path_.c_str(), track_count_ == 0 ? "(no song)" : nullptr);
 
-    // Every roll has the song's tempo map.
     double song_end = 0.0;
     for (int t = 0; t < track_count_; ++t) {
         const audio_effect::PianoRollEditor& roll = piano_rolls_[t];
         for (const audio_effect::PianoRollNote& n : roll.GetNotes()) {
-            song_end = std::max<double>(song_end, roll.SecondsAtBeat(n.startBeat + n.duration));
+            song_end = std::max(song_end, grid.seconds_at_beat(n.startBeat + n.duration));
         }
     }
     for (int t = 0; t < track_count_; ++t) {
@@ -236,9 +235,9 @@ bool Midi::render_timeline(Timeline& timeline, const char* title) {
         ImGui::TextDisabled("%zu notes", roll.GetNotes().size());
         timeline_notes_.clear();
         for (const audio_effect::PianoRollNote& n : roll.GetNotes()) {
-            const double start = roll.SecondsAtBeat(n.startBeat);
+            const double start = grid.seconds_at_beat(n.startBeat);
             timeline_notes_.push_back(
-                {start, roll.SecondsAtBeat(n.startBeat + n.duration) - start, n.pitch});
+                {start, grid.seconds_at_beat(n.startBeat + n.duration) - start, n.pitch});
         }
         draw_notes(timeline, timeline_notes_, 0.0, song_end);
         timeline.EndTrack();
@@ -266,6 +265,7 @@ void Midi::render_window() {
             ImGui::Checkbox("Follow playhead", &follow_playhead_);
             audio_effect::PianoRollEditor& roll = piano_rolls_[channel];
             roll.SetTimeSignature(grid.numerator(), grid.denominator());
+            roll.SetTempoMap(grid.tempo_map());
             roll.SetGridDivision(grid.division());
             roll.SetPlayheadSeconds(static_cast<float>(transport().position()) / kSampleRate);
             roll.SetFollowPlayhead(follow_playhead_);

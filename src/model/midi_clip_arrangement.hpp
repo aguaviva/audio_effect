@@ -18,6 +18,8 @@ struct ArrangedMidiClip {
     double length = 1.0;
     std::vector<MidiClipNote> notes;
 
+    double timeline_beat(double source_beat) const { return start + source_beat - offset; }
+    double source_beat(double timeline_beat) const { return timeline_beat - start + offset; }
     double end() const { return start + length; }
 };
 

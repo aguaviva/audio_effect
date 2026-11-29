@@ -155,7 +155,7 @@ On launch the app loads `assets/patches/default_patch.json`. Pass another graph 
 Load a MIDI file in a MIDI Generator node, open **View > Timeline**, and use a track's **Copy**
 button. In the Multi MIDI timeline, right-click a channel to create an empty track or paste a track
 (or use **Ctrl+V**), then drag, trim, or duplicate clips. Double-click a clip to edit its notes
-in the piano roll.
+in the shared piano roll, shown at that clip's position and range in the song timeline.
 Each channel has its own output pin and General MIDI
 instrument selector. Choose a `.sf2` SoundFont in the node; MIDI clips follow the shared project
 tempo grid. Multi MIDI is available in native builds with FluidSynth.

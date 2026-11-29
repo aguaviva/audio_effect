@@ -478,6 +478,8 @@ TEST(midi_clip_arrangement_trims_moves_and_roundtrips) {
     CHECK_NEAR(trimmed.start, 3.0, 1e-9);
     CHECK_NEAR(trimmed.offset, 1.0, 1e-9);
     CHECK_NEAR(trimmed.length, 3.0, 1e-9);
+    CHECK_NEAR(trimmed.timeline_beat(2.0), 4.0, 1e-9);
+    CHECK_NEAR(trimmed.source_beat(4.0), 2.0, 1e-9);
     arrangement.trim_end(0, 0, 4.0);
     CHECK_NEAR(arrangement.clips(0)[0].length, 1.0, 1e-9);
 

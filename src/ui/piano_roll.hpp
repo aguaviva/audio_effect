@@ -62,6 +62,9 @@ public:
     void SetTempoMap(std::vector<TempoGridChange> changes);
     float SecondsAtBeat(float beat) const;
     float BeatAtSeconds(float seconds) const;
+    // Fit and constrain the view to a range in global song beats; unset for an unbounded roll.
+    void SetBeatRange(float start, float end);
+    void ClearBeatRange();
     void SetTimeSignature(int numerator, int denominator);
     float GetBeatsPerBar() const { return beats_per_bar_; }
     void SetGridDivision(int divisionsPerBeat);
@@ -70,16 +73,30 @@ public:
     void Render(const char* id = "Piano Roll", ImVec2 size = ImVec2(0.0f, 320.0f));
 
 private:
+    struct NoteBounds {
+        float left;
+        float top;
+        float right;
+        float bottom;
+    };
+
     float MaxBeat() const;
+    float MinBeat() const;
     float BeatAt(float x, const ImVec2& origin) const;
     float TimeToPixels(float seconds) const;
+    float ScreenXAtSeconds(float seconds, float origin_x) const;
+    float ScreenXAtBeat(float beat, float origin_x) const;
+    NoteBounds Bounds(const PianoRollNote& note, const ImVec2& origin) const;
+    float SnapToRange(float beat) const;
+    void ClampScrollX(float width);
+    void ClampScrollY(float height);
     int PitchAt(float y, const ImVec2& origin) const;
     float Snap(float beat) const;
     PianoRollNote* HitNote(float x, float y, const ImVec2& origin);
     // Appends notes shifted by beats as the new selection.
     void AddSelected(const std::vector<PianoRollNote>& notes, float beats);
 
-    void FrameNow(float height);
+    void FrameNow(float width, float height);
     void HandleKeyboard(const ImVec2& origin, bool hovered);
     void HandleNavigation(const ImVec2& origin, const ImVec2& size, bool hovered);
     void FollowPlayhead(float width);
@@ -103,6 +120,9 @@ private:
     float row_height_ = 18.0f;
     float scroll_x_ = 0.0f;
     float scroll_y_ = 0.0f;
+    float beat_range_start_ = 0.0f;
+    float beat_range_end_ = 0.0f;
+    bool has_beat_range_ = false;
     float playhead_seconds_ = -1.0f;
     float followed_seconds_ = -1.0f;
     bool follow_playhead_ = true;

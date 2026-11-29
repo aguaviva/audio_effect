@@ -59,8 +59,8 @@ void draw_clip(Timeline& timeline, const ArrangedMidiClip& clip, double start,
             if (note_start >= note_end) {
                 continue;
             }
-            const double placed_start = start + note_start - clip.offset;
-            const double placed_end = start + note_end - clip.offset;
+            const double placed_start = start + clip.timeline_beat(note_start) - clip.start;
+            const double placed_end = start + clip.timeline_beat(note_end) - clip.start;
             const float nx0 = timeline.XAt(grid.seconds_at_beat(placed_start));
             const float nx1 = std::max(timeline.XAt(grid.seconds_at_beat(placed_end)), nx0 + 1.0f);
             const float y = bottom - 2.0f -
@@ -167,14 +167,18 @@ int MidiClipLaneEditor::paste(MidiClipArrangement& arrangement, int channel, dou
 
 void MidiClipLaneEditor::open_piano_roll(MidiClipArrangement& arrangement, int channel,
                                          int clip_index) {
+    const ArrangedMidiClip& clip = arrangement.clips(channel)[clip_index];
     if (piano_roll_open_ && editing_arrangement_ == &arrangement &&
-        editing_channel_ == channel && editing_clip_ == clip_index) {
+        editing_channel_ == channel && editing_clip_ == clip_index &&
+        editing_clip_start_ == clip.start && editing_clip_offset_ == clip.offset) {
         return;
     }
 
     editing_arrangement_ = &arrangement;
     editing_channel_ = channel;
     editing_clip_ = clip_index;
+    editing_clip_start_ = clip.start;
+    editing_clip_offset_ = clip.offset;
     piano_roll_open_ = true;
     source_notes_by_id_.clear();
     piano_roll_.SetNoteEditCallback({});
@@ -184,8 +188,10 @@ void MidiClipLaneEditor::open_piano_roll(MidiClipArrangement& arrangement, int c
     piano_roll_.SetTimeSignature(grid.numerator(), grid.denominator());
     piano_roll_.SetTempoMap(grid.tempo_map());
     piano_roll_.SetGridDivision(grid.division());
-    for (const MidiClipNote& note : arrangement.clips(channel)[clip_index].notes) {
-        const int id = piano_roll_.AddNote(note.pitch, static_cast<float>(note.start),
+    piano_roll_.SetBeatRange(static_cast<float>(clip.start), static_cast<float>(clip.end()));
+    for (const MidiClipNote& note : clip.notes) {
+        const int id = piano_roll_.AddNote(note.pitch,
+                                           static_cast<float>(clip.timeline_beat(note.start)),
                                            static_cast<float>(note.duration), note.velocity);
         source_notes_by_id_[id] = note;
     }
@@ -198,7 +204,10 @@ void MidiClipLaneEditor::open_piano_roll(MidiClipArrangement& arrangement, int c
             return;
         }
         if (insert) {
-            MidiClipNote edited{note.pitch, note.startBeat, note.duration, note.velocity};
+            const ArrangedMidiClip& clip =
+                editing_arrangement_->clips(editing_channel_)[editing_clip_];
+            MidiClipNote edited{note.pitch, clip.source_beat(note.startBeat), note.duration,
+                                note.velocity};
             editing_arrangement_->edit_note(editing_channel_, editing_clip_, edited, true);
             source_notes_by_id_[note.id] = edited;
             return;
@@ -218,9 +227,12 @@ void MidiClipLaneEditor::close_piano_roll() {
     editing_arrangement_ = nullptr;
     editing_channel_ = -1;
     editing_clip_ = -1;
+    editing_clip_start_ = -1.0;
+    editing_clip_offset_ = 0.0;
     source_notes_by_id_.clear();
     piano_roll_.SetNoteEditCallback({});
     piano_roll_.ClearNotes();
+    piano_roll_.ClearBeatRange();
 }
 
 void MidiClipLaneEditor::clip_removed(int channel, int clip_index) {
@@ -255,11 +267,13 @@ void MidiClipLaneEditor::render_window(MidiClipArrangement& arrangement) {
         return;
     }
 
+    open_piano_roll(arrangement, editing_channel_, editing_clip_);
     const ArrangedMidiClip& clip = arrangement.clips(editing_channel_)[editing_clip_];
     const TempoGrid& grid = song_grid();
     piano_roll_.SetTimeSignature(grid.numerator(), grid.denominator());
     piano_roll_.SetTempoMap(grid.tempo_map());
     piano_roll_.SetGridDivision(grid.division());
+    piano_roll_.SetBeatRange(static_cast<float>(clip.start), static_cast<float>(clip.end()));
 
     char title[256];
     std::snprintf(title, sizeof(title), "Piano Roll - Channel %d: %s###multi_midi_piano_%p",

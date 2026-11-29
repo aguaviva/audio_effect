@@ -120,8 +120,8 @@ void MultiMidiGenerator::sync() {
                 if (source_start >= source_end) {
                     continue;
                 }
-                const double start = clip.start + source_start - clip.offset;
-                const double end = clip.start + source_end - clip.offset;
+                const double start = clip.timeline_beat(source_start);
+                const double end = clip.timeline_beat(source_end);
                 spans.push_back({start, end, note.pitch, note.velocity});
                 events.push_back({start, note.pitch, note.velocity, true});
                 events.push_back({end, note.pitch, 0, false});

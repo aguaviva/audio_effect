@@ -22,6 +22,49 @@ bool IsBlackKey(int pitch) {
            semitone == 8 || semitone == 10;
 }
 
+struct NoteSelection {
+    std::vector<PianoRollNote> notes;
+    float start = 0.0f;
+    float end = 0.0f;
+};
+
+NoteSelection SelectedNotes(const std::vector<PianoRollNote>& notes) {
+    NoteSelection selection;
+    for (const PianoRollNote& note : notes) {
+        if (!note.selected) {
+            continue;
+        }
+        if (selection.notes.empty()) {
+            selection.start = note.startBeat;
+            selection.end = note.startBeat + note.duration;
+        } else {
+            selection.start = std::min(selection.start, note.startBeat);
+            selection.end = std::max(selection.end, note.startBeat + note.duration);
+        }
+        selection.notes.push_back(note);
+    }
+    return selection;
+}
+
+template <typename Predicate>
+void RemoveMatchingNotes(std::vector<PianoRollNote>& notes, int& drag_id,
+                         const std::function<void(const PianoRollNote&, bool)>& callback,
+                         Predicate matches, bool cancel_drag) {
+    bool removed_dragged_note = false;
+    for (const PianoRollNote& note : notes) {
+        if (matches(note)) {
+            if (callback) {
+                callback(note, false);
+            }
+            removed_dragged_note = removed_dragged_note || note.id == drag_id;
+        }
+    }
+    notes.erase(std::remove_if(notes.begin(), notes.end(), matches), notes.end());
+    if (cancel_drag || removed_dragged_note) {
+        drag_id = -1;
+    }
+}
+
 std::vector<PianoRollNote>& Clipboard() {
     static std::vector<PianoRollNote> notes; // startBeat relative to the earliest note
     return notes;
@@ -54,20 +97,8 @@ void PianoRollEditor::SetPitchCallback(std::function<void(int, bool)> callback) 
 }
 
 void PianoRollEditor::DeleteNote(int noteId) {
-    if (note_edit_callback_) {
-        for (const PianoRollNote& note : notes_) {
-            if (note.id == noteId) {
-                note_edit_callback_(note, false);
-                break;
-            }
-        }
-    }
-    notes_.erase(std::remove_if(notes_.begin(), notes_.end(),
-                                [noteId](const PianoRollNote& note) { return note.id == noteId; }),
-                 notes_.end());
-    if (drag_id_ == noteId) {
-        drag_id_ = -1;
-    }
+    RemoveMatchingNotes(notes_, drag_id_, note_edit_callback_,
+                        [noteId](const PianoRollNote& note) { return note.id == noteId; }, false);
 }
 
 void PianoRollEditor::SelectAll() {
@@ -83,35 +114,19 @@ void PianoRollEditor::ClearSelection() {
 }
 
 void PianoRollEditor::DeleteSelectedNotes() {
-    if (note_edit_callback_) {
-        for (const PianoRollNote& note : notes_) {
-            if (note.selected) {
-                note_edit_callback_(note, false);
-            }
-        }
-    }
-    notes_.erase(std::remove_if(notes_.begin(), notes_.end(),
-                                [](const PianoRollNote& note) { return note.selected; }),
-                 notes_.end());
-    drag_id_ = -1;
+    RemoveMatchingNotes(notes_, drag_id_, note_edit_callback_,
+                        [](const PianoRollNote& note) { return note.selected; }, true);
 }
 
 void PianoRollEditor::CopySelection() {
-    std::vector<PianoRollNote> copied;
-    float first = 0.0f;
-    for (const PianoRollNote& note : notes_) {
-        if (note.selected) {
-            first = copied.empty() ? note.startBeat : std::min(first, note.startBeat);
-            copied.push_back(note);
-        }
-    }
-    if (copied.empty()) {
+    NoteSelection selection = SelectedNotes(notes_);
+    if (selection.notes.empty()) {
         return;
     }
-    for (PianoRollNote& note : copied) {
-        note.startBeat -= first;
+    for (PianoRollNote& note : selection.notes) {
+        note.startBeat -= selection.start;
     }
-    Clipboard() = std::move(copied);
+    Clipboard() = std::move(selection.notes);
 }
 
 void PianoRollEditor::CutSelection() {
@@ -126,18 +141,11 @@ void PianoRollEditor::Paste(float beat) {
 }
 
 void PianoRollEditor::DuplicateSelection() {
-    std::vector<PianoRollNote> selected;
-    float first = 0.0f;
-    float end = 0.0f;
-    for (const PianoRollNote& note : notes_) {
-        if (note.selected) {
-            first = selected.empty() ? note.startBeat : std::min(first, note.startBeat);
-            end = std::max(end, note.startBeat + note.duration);
-            selected.push_back(note);
-        }
-    }
-    if (!selected.empty()) {
-        AddSelected(selected, std::ceil((end - first) / grid_step_ - 1e-4f) * grid_step_);
+    const NoteSelection selection = SelectedNotes(notes_);
+    if (!selection.notes.empty()) {
+        AddSelected(selection.notes,
+                    std::ceil((selection.end - selection.start) / grid_step_ - 1e-4f) *
+                        grid_step_);
     }
 }
 
@@ -166,6 +174,26 @@ float PianoRollEditor::BeatAtSeconds(float seconds) const {
     return static_cast<float>(tempo_.beat_at_seconds(seconds));
 }
 
+void PianoRollEditor::SetBeatRange(float start, float end) {
+    if (!std::isfinite(start) || !std::isfinite(end) || start < 0.0f || end <= start) {
+        ClearBeatRange();
+        return;
+    }
+    if (!has_beat_range_ || beat_range_start_ != start || beat_range_end_ != end) {
+        beat_range_start_ = start;
+        beat_range_end_ = end;
+        has_beat_range_ = true;
+        frame_pending_ = true;
+    }
+}
+
+void PianoRollEditor::ClearBeatRange() {
+    if (has_beat_range_) {
+        has_beat_range_ = false;
+        frame_pending_ = true;
+    }
+}
+
 void PianoRollEditor::SetTimeSignature(int numerator, int denominator) {
     beats_per_bar_ = std::clamp(numerator, 1, 32) * 4.0f /
                      static_cast<float>(std::clamp(denominator, 1, 32));
@@ -181,8 +209,7 @@ void PianoRollEditor::SetPitchRange(int low, int high) {
     if (low_pitch_ > high_pitch_) {
         std::swap(low_pitch_, high_pitch_);
     }
-    scroll_y_ = std::clamp(scroll_y_, 0.0f,
-                           std::max(0.0f, (high_pitch_ - low_pitch_ + 1) * row_height_ - 1.0f));
+    ClampScrollY(1.0f);
 }
 
 void PianoRollEditor::Render(const char* id, ImVec2 size) {
@@ -231,8 +258,9 @@ void PianoRollEditor::Render(const char* id, ImVec2 size) {
     ImGui::InvisibleButton("##grid_surface", canvas_size);
     const bool canvas_hovered = ImGui::IsItemHovered();
     if (frame_pending_) {
-        FrameNow(canvas_size.y);
+        FrameNow(canvas_size.x, canvas_size.y);
     }
+    ClampScrollX(canvas_size.x);
     HandleNavigation(origin, canvas_size, key_hovered || canvas_hovered || ruler_hovered);
     HandleEditing(origin, canvas_size, canvas_hovered);
     FollowPlayhead(canvas_size.x);
@@ -250,11 +278,18 @@ void PianoRollEditor::Render(const char* id, ImVec2 size) {
 }
 
 float PianoRollEditor::MaxBeat() const {
+    if (has_beat_range_) {
+        return beat_range_end_;
+    }
     float end = 64.0f;
     for (const PianoRollNote& note : notes_) {
         end = std::max(end, note.startBeat + note.duration + 16.0f);
     }
     return end;
+}
+
+float PianoRollEditor::MinBeat() const {
+    return has_beat_range_ ? beat_range_start_ : 0.0f;
 }
 
 float PianoRollEditor::BeatAt(float x, const ImVec2& origin) const {
@@ -263,6 +298,36 @@ float PianoRollEditor::BeatAt(float x, const ImVec2& origin) const {
 
 float PianoRollEditor::TimeToPixels(float seconds) const {
     return seconds * 2.0f * pixels_per_beat_;
+}
+
+float PianoRollEditor::ScreenXAtSeconds(float seconds, float origin_x) const {
+    return origin_x + TimeToPixels(seconds) - scroll_x_;
+}
+
+float PianoRollEditor::ScreenXAtBeat(float beat, float origin_x) const {
+    return ScreenXAtSeconds(SecondsAtBeat(beat), origin_x);
+}
+
+PianoRollEditor::NoteBounds PianoRollEditor::Bounds(const PianoRollNote& note,
+                                                     const ImVec2& origin) const {
+    const float top = origin.y + (high_pitch_ - note.pitch) * row_height_ - scroll_y_;
+    return {ScreenXAtBeat(note.startBeat, origin.x), top,
+            ScreenXAtBeat(note.startBeat + note.duration, origin.x), top + row_height_};
+}
+
+void PianoRollEditor::ClampScrollX(float width) {
+    if (!has_beat_range_) {
+        scroll_x_ = std::max(0.0f, scroll_x_);
+        return;
+    }
+    const float range_start = TimeToPixels(SecondsAtBeat(beat_range_start_));
+    const float range_end = TimeToPixels(SecondsAtBeat(beat_range_end_));
+    scroll_x_ = std::clamp(scroll_x_, range_start, std::max(range_start, range_end - width));
+}
+
+void PianoRollEditor::ClampScrollY(float height) {
+    const float content_height = (high_pitch_ - low_pitch_ + 1) * row_height_;
+    scroll_y_ = std::clamp(scroll_y_, 0.0f, std::max(0.0f, content_height - height));
 }
 
 int PianoRollEditor::PitchAt(float y, const ImVec2& origin) const {
@@ -274,9 +339,24 @@ float PianoRollEditor::Snap(float beat) const {
     return std::max(0.0f, std::round(beat / grid_step_) * grid_step_);
 }
 
-void PianoRollEditor::FrameNow(float height) {
+float PianoRollEditor::SnapToRange(float beat) const {
+    return std::max(MinBeat(), Snap(beat));
+}
+
+void PianoRollEditor::FrameNow(float width, float height) {
     frame_pending_ = false;
-    scroll_x_ = 0.0f;
+    if (has_beat_range_) {
+        const float range_start_seconds = SecondsAtBeat(beat_range_start_);
+        const float range_duration =
+            SecondsAtBeat(beat_range_end_) - range_start_seconds;
+        if (range_duration > 0.0f) {
+            pixels_per_beat_ = std::clamp(width / (2.0f * range_duration), 24.0f, 500.0f);
+        }
+        scroll_x_ = TimeToPixels(range_start_seconds);
+    } else {
+        scroll_x_ = 0.0f;
+    }
+    ClampScrollX(width);
     int lowest = high_pitch_;
     int highest = low_pitch_;
     for (const PianoRollNote& note : notes_) {
@@ -289,18 +369,15 @@ void PianoRollEditor::FrameNow(float height) {
     const float top = (high_pitch_ - highest) * row_height_;
     const float bottom = (high_pitch_ - lowest + 1) * row_height_;
     const float target = bottom - top <= height ? (top + bottom - height) * 0.5f : top - row_height_;
-    scroll_y_ = std::clamp(target, 0.0f,
-                           std::max(0.0f, (high_pitch_ - low_pitch_ + 1) * row_height_ - height));
+    scroll_y_ = target;
+    ClampScrollY(height);
 }
 
 PianoRollNote* PianoRollEditor::HitNote(float x, float y, const ImVec2& origin) {
     for (auto note = notes_.rbegin(); note != notes_.rend(); ++note) {
-        const float left = origin.x + TimeToPixels(SecondsAtBeat(note->startBeat)) - scroll_x_;
-        const float right = origin.x +
-                            TimeToPixels(SecondsAtBeat(note->startBeat + note->duration)) -
-                            scroll_x_;
-        const float top = origin.y + (high_pitch_ - note->pitch) * row_height_ - scroll_y_;
-        if (x >= left && x <= right && y >= top && y <= top + row_height_) {
+        const NoteBounds bounds = Bounds(*note, origin);
+        if (x >= bounds.left && x <= bounds.right &&
+            y >= bounds.top && y <= bounds.bottom) {
             return &*note;
         }
     }
@@ -338,8 +415,8 @@ void PianoRollEditor::HandleNavigation(const ImVec2& origin, const ImVec2& size,
         } else if (io.KeyShift) {
             scroll_x_ = std::max(0.0f, scroll_x_ - io.MouseWheel * 48.0f);
         } else {
-            scroll_y_ = std::clamp(scroll_y_ - io.MouseWheel * row_height_ * 3.0f, 0.0f,
-                                   std::max(0.0f, (high_pitch_ - low_pitch_ + 1) * row_height_ - size.y));
+            scroll_y_ -= io.MouseWheel * row_height_ * 3.0f;
+            ClampScrollY(size.y);
         }
     }
     if (hovered && io.MouseWheelH != 0.0f) {
@@ -354,12 +431,13 @@ void PianoRollEditor::HandleNavigation(const ImVec2& origin, const ImVec2& size,
     if (panning_) {
         if (ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {
             scroll_x_ = std::max(0.0f, pan_scroll_x_ - (io.MousePos.x - pan_mouse_.x));
-            scroll_y_ = std::clamp(pan_scroll_y_ - (io.MousePos.y - pan_mouse_.y), 0.0f,
-                                   std::max(0.0f, (high_pitch_ - low_pitch_ + 1) * row_height_ - size.y));
+            scroll_y_ = pan_scroll_y_ - (io.MousePos.y - pan_mouse_.y);
+            ClampScrollY(size.y);
         } else {
             panning_ = false;
         }
     }
+    ClampScrollX(size.x);
 }
 
 // Only a moving playhead scrolls the view, so a paused one can be scrolled away from.
@@ -369,9 +447,10 @@ void PianoRollEditor::FollowPlayhead(float width) {
     if (!follow_playhead_ || !moved || playhead_seconds_ < 0.0f || panning_ || drag_id_ >= 0) {
         return;
     }
-    const float x = TimeToPixels(playhead_seconds_) - scroll_x_;
+    const float x = ScreenXAtSeconds(playhead_seconds_, 0.0f);
     if (x < 0.0f || x > width * 0.9f) {
         scroll_x_ = std::max(0.0f, TimeToPixels(playhead_seconds_) - width * 0.1f);
+        ClampScrollX(width);
     }
 }
 
@@ -391,7 +470,7 @@ void PianoRollEditor::HandleEditing(const ImVec2& origin, const ImVec2& size, bo
             CutSelection();
         }
         if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_V)) {
-            Paste(Snap(BeatAt(io.MousePos.x, origin)));
+            Paste(SnapToRange(BeatAt(io.MousePos.x, origin)));
         }
         if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_D)) {
             DuplicateSelection();
@@ -419,9 +498,8 @@ void PianoRollEditor::HandleEditing(const ImVec2& origin, const ImVec2& size, bo
             }
             if (note->selected) {
                 drag_id_ = note->id;
-                resize_drag_ = mouse_x >= origin.x +
-                    TimeToPixels(SecondsAtBeat(note->startBeat + note->duration)) -
-                    scroll_x_ - 7.0f;
+                resize_drag_ =
+                    mouse_x >= ScreenXAtBeat(note->startBeat + note->duration, origin.x) - 7.0f;
                 grab_beat_ = BeatAt(mouse_x, origin) - note->startBeat;
                 grab_pitch_ = note->pitch - PitchAt(mouse_y, origin);
                 drag_start_mouse_ = io.MousePos;
@@ -450,8 +528,7 @@ void PianoRollEditor::HandleEditing(const ImVec2& origin, const ImVec2& size, bo
         }
     }
 
-    // Every selected note moves (or resizes) by as much as the grabbed one, keeping the whole
-    // selection at beat 0 or later and inside the pitch range.
+    // Keep a moved selection inside the beat and pitch ranges.
     if (drag_id_ >= 0 && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
         if (DistanceSquared(io.MousePos, drag_start_mouse_) > 16.0f) {
             dragged_ = true;
@@ -466,7 +543,8 @@ void PianoRollEditor::HandleEditing(const ImVec2& origin, const ImVec2& size, bo
                 }
             }
         } else {
-            float delta = Snap(BeatAt(io.MousePos.x, origin) - grab_beat_) - drag_anchor_.startBeat;
+            float delta = SnapToRange(BeatAt(io.MousePos.x, origin) - grab_beat_) -
+                          drag_anchor_.startBeat;
             int pitch_delta = PitchAt(io.MousePos.y, origin) + grab_pitch_ - drag_anchor_.pitch;
             float earliest = drag_anchor_.startBeat;
             int lowest = drag_anchor_.pitch;
@@ -476,7 +554,7 @@ void PianoRollEditor::HandleEditing(const ImVec2& origin, const ImVec2& size, bo
                 lowest = std::min(lowest, was.pitch);
                 highest = std::max(highest, was.pitch);
             }
-            delta = std::max(delta, -earliest);
+            delta = std::max(delta, MinBeat() - earliest);
             const int min_delta = low_pitch_ - lowest;
             const int max_delta = high_pitch_ - highest;
             pitch_delta = min_delta <= max_delta ? std::clamp(pitch_delta, min_delta, max_delta) : 0;
@@ -505,12 +583,9 @@ void PianoRollEditor::HandleEditing(const ImVec2& origin, const ImVec2& size, bo
                            std::max(marquee_start_.y, io.MousePos.y));
             if (dragged_) {
                 for (PianoRollNote& note : notes_) {
-                    const float left = origin.x +
-                        TimeToPixels(SecondsAtBeat(note.startBeat)) - scroll_x_;
-                    const float right = origin.x +
-                        TimeToPixels(SecondsAtBeat(note.startBeat + note.duration)) - scroll_x_;
-                    const float top = origin.y + (high_pitch_ - note.pitch) * row_height_ - scroll_y_;
-                    if (right >= a.x && left <= b.x && top + row_height_ >= a.y && top <= b.y) {
+                    const NoteBounds bounds = Bounds(note, origin);
+                    if (bounds.right >= a.x && bounds.left <= b.x &&
+                        bounds.bottom >= a.y && bounds.top <= b.y) {
                         note.selected = true;
                     }
                 }
@@ -518,7 +593,7 @@ void PianoRollEditor::HandleEditing(const ImVec2& origin, const ImVec2& size, bo
                        a.y >= origin.y && a.y < origin.y + size.y) {
                 const int pitch = PitchAt(a.y, origin);
                 if (pitch >= low_pitch_ && pitch <= high_pitch_) {
-                    AddNote(pitch, Snap(BeatAt(a.x, origin)), 1.0f, 100);
+                    AddNote(pitch, SnapToRange(BeatAt(a.x, origin)), 1.0f, 100);
                 }
             }
             marquee_ = false;
@@ -576,21 +651,16 @@ void PianoRollEditor::DrawGrid(ImDrawList* draw, const ImVec2& origin, const ImV
         BeatAtSeconds((scroll_x_ + size.x) / (2.0f * pixels_per_beat_))) + 1,
                                    static_cast<int>(std::ceil(MaxBeat())) - 1);
     for (int beat = first_beat; beat <= last_beat; ++beat) {
-        const float x = origin.x + TimeToPixels(SecondsAtBeat(static_cast<float>(beat))) -
-                        scroll_x_;
+        const float x = ScreenXAtBeat(static_cast<float>(beat), origin.x);
         const bool bar = std::fmod(static_cast<float>(beat), beats_per_bar_) < 0.001f;
         draw->AddLine(ImVec2(x, origin.y), ImVec2(x, origin.y + size.y),
                       bar ? bar_line : beat_line, bar ? 1.5f : 1.0f);
     }
 
     for (const PianoRollNote& note : notes_) {
-        const float left = origin.x + TimeToPixels(SecondsAtBeat(note.startBeat)) - scroll_x_;
-        const float right = origin.x +
-                            TimeToPixels(SecondsAtBeat(note.startBeat + note.duration)) -
-                            scroll_x_;
-        const float top = origin.y + (high_pitch_ - note.pitch) * row_height_ - scroll_y_;
-        if (right < origin.x || left > origin.x + size.x ||
-            top + row_height_ < origin.y || top > origin.y + size.y) {
+        const NoteBounds bounds = Bounds(note, origin);
+        if (bounds.right < origin.x || bounds.left > origin.x + size.x ||
+            bounds.bottom < origin.y || bounds.top > origin.y + size.y) {
             continue;
         }
         const float playhead_beat = BeatAtSeconds(playhead_seconds_);
@@ -599,12 +669,13 @@ void PianoRollEditor::DrawGrid(ImDrawList* draw, const ImVec2& origin, const ImV
         const ImU32 fill = note.selected ? IM_COL32(237, 164, 71, 255)
                            : sounding    ? IM_COL32(150, 225, 240, 255)
                                          : IM_COL32(73, 156, 173, 255);
-        draw->AddRectFilled(ImVec2(left + 1.0f, top + 1.0f),
-                            ImVec2(std::max(left + 3.0f, right - 1.0f), top + row_height_ - 1.0f),
-                            fill, 2.0f);
-        draw->AddRect(ImVec2(left + 1.0f, top + 1.0f),
-                      ImVec2(std::max(left + 3.0f, right - 1.0f), top + row_height_ - 1.0f),
-                      note.selected ? IM_COL32(255, 222, 164, 255) : IM_COL32(124, 198, 208, 255));
+        const ImVec2 note_min(bounds.left + 1.0f, bounds.top + 1.0f);
+        const ImVec2 note_max(std::max(bounds.left + 3.0f, bounds.right - 1.0f),
+                              bounds.bottom - 1.0f);
+        draw->AddRectFilled(note_min, note_max, fill, 2.0f);
+        draw->AddRect(note_min, note_max,
+                      note.selected ? IM_COL32(255, 222, 164, 255)
+                                    : IM_COL32(124, 198, 208, 255));
     }
 
     if (marquee_ && ImGui::IsMouseDown(ImGuiMouseButton_Left) && dragged_) {
@@ -614,7 +685,7 @@ void PianoRollEditor::DrawGrid(ImDrawList* draw, const ImVec2& origin, const ImV
     }
 
     if (playhead_seconds_ >= 0.0f) {
-        const float x = origin.x + TimeToPixels(playhead_seconds_) - scroll_x_;
+        const float x = ScreenXAtSeconds(playhead_seconds_, origin.x);
         draw->AddLine(ImVec2(x, origin.y), ImVec2(x, origin.y + size.y), kPlayheadColor, 2.0f);
     }
 }
@@ -633,7 +704,7 @@ void PianoRollEditor::DrawRuler(ImDrawList* draw, const ImVec2& origin, const Im
         BeatAtSeconds(scroll_x_ / (2.0f * pixels_per_beat_)) / beats_per_bar_);
     for (int bar = std::max(first_bar, 0);; ++bar) {
         const float beat = bar * beats_per_bar_;
-        const float x = origin.x + TimeToPixels(SecondsAtBeat(beat)) - scroll_x_;
+        const float x = ScreenXAtBeat(beat, origin.x);
         if (x > end.x || beat >= MaxBeat()) {
             break;
         }
@@ -657,7 +728,7 @@ void PianoRollEditor::DrawRuler(ImDrawList* draw, const ImVec2& origin, const Im
     }
     for (int i = static_cast<int>(first_seconds / step); i * step <= last_seconds; ++i) {
         const float seconds = i * step;
-        const float x = origin.x + TimeToPixels(seconds) - scroll_x_;
+        const float x = ScreenXAtSeconds(seconds, origin.x);
         char label[16];
         if (step < 1.0f) {
             std::snprintf(label, sizeof(label), "%.1f s", seconds);
@@ -672,7 +743,7 @@ void PianoRollEditor::DrawRuler(ImDrawList* draw, const ImVec2& origin, const Im
     draw->AddLine(ImVec2(origin.x, end.y - 1.0f), ImVec2(end.x, end.y - 1.0f), tick);
 
     if (playhead_seconds_ >= 0.0f) {
-        const float x = origin.x + TimeToPixels(playhead_seconds_) - scroll_x_;
+        const float x = ScreenXAtSeconds(playhead_seconds_, origin.x);
         draw->AddLine(ImVec2(x, origin.y), ImVec2(x, end.y), kPlayheadColor, 2.0f);
         draw->AddTriangleFilled(ImVec2(x - 6.0f, end.y - 9.0f), ImVec2(x + 6.0f, end.y - 9.0f),
                                 ImVec2(x, end.y), kPlayheadColor);

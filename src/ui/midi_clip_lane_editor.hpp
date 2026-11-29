@@ -41,6 +41,8 @@ private:
     std::unordered_map<int, MidiClipNote> source_notes_by_id_;
     int editing_channel_ = -1;
     int editing_clip_ = -1;
+    double editing_clip_start_ = -1.0;
+    double editing_clip_offset_ = 0.0;
     bool piano_roll_open_ = false;
     int selected_channel_ = -1;
     int selected_ = -1;
