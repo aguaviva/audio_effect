@@ -1,6 +1,6 @@
 #pragma once
 
-#include "model/midi_clip_arrangement.hpp"
+#include "model/clip_arrangement_midi.hpp"
 #include "ui/piano_roll.hpp"
 
 #include <unordered_map>

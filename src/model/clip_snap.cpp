@@ -1,6 +1,6 @@
 #include "clip_snap.hpp"
 
-#include "model/clip_arrangement.hpp"
+#include "model/clip_arrangement_wav.hpp"
 #include "model/tempo_grid.hpp"
 
 #include <algorithm>

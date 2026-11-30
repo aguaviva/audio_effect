@@ -2,8 +2,8 @@
 
 #include "dsp/clip_player.hpp"
 #include "dsp/module.hpp"
-#include "model/clip_arrangement.hpp"
-#include "model/wav_library.hpp"
+#include "model/clip_arrangement_wav.hpp"
+#include "model/container_wav.hpp"
 #include "ui/clip_lane_editor.hpp"
 
 #include <atomic>
@@ -40,16 +40,16 @@ public:
     // UI thread.
     int channel_count() const { return arrangement_.channel_count(); }
     void set_channel_count(int channels);
-    ClipArrangement& arrangement() { return arrangement_; }
-    const ClipArrangement& arrangement() const { return arrangement_; }
-    WavLibrary& library() { return library_; }
+    WavClipArrangement& arrangement() { return arrangement_; }
+    const WavClipArrangement& arrangement() const { return arrangement_; }
+    ContainerWav& library() { return library_; }
     // Hands the audio thread the arrangement if it changed since; call after editing it.
     void sync();
 
 private:
     // UI thread.
-    ClipArrangement arrangement_;
-    WavLibrary library_{kSampleRate};
+    WavClipArrangement arrangement_;
+    ContainerWav library_{kSampleRate};
     ClipLaneEditor editor_{kSampleRate};
     uint64_t synced_revision_ = UINT64_MAX;
 

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "dsp/rt_handoff.hpp"
-#include "model/midi_clip_arrangement.hpp"
+#include "model/clip_arrangement_midi.hpp"
 #include "model/tempo_grid.hpp"
 
 #include <fluidsynth.h>

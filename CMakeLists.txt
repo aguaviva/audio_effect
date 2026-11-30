@@ -195,13 +195,13 @@ set(AUDIO_EFFECT_SOURCES
   src/audio/sink_clock.cpp
   src/model/tempo_grid.cpp
   src/model/waveform_peaks.cpp
-  src/model/wav_library.cpp
-  src/model/clip_arrangement.cpp
-  src/model/clip_clipboard.cpp
+  src/model/container_wav.cpp
+  src/model/clip_arrangement_wav.cpp
+  src/model/clip_arrangement_midi.cpp
+  src/model/clip_clipboard_wav.cpp
+  src/model/clip_clipboard_midi.cpp
   src/model/clip_snap.cpp
   src/model/midi_import.cpp
-  src/model/midi_clip_arrangement.cpp
-  src/model/midi_clip_clipboard.cpp
   src/ui/transport_controls.cpp
   src/ui/tempo_controls.cpp
   src/ui/timeline_wav_lane.cpp
@@ -326,13 +326,13 @@ if(AUDIO_EFFECT_BUILD_TESTS)
     src/audio/sink_clock.cpp
     src/model/tempo_grid.cpp
     src/model/waveform_peaks.cpp
-    src/model/wav_library.cpp
+    src/model/container_wav.cpp
     src/model/clip_arrangement.cpp
     src/model/clip_clipboard.cpp
     src/model/clip_snap.cpp
     src/model/midi_import.cpp
-    src/model/midi_clip_arrangement.cpp
-    src/model/midi_clip_clipboard.cpp
+    src/model/clip_arrangement_midi.cpp
+    src/model/clip_clipboard_midi.cpp
     src/ui/transport_controls.cpp
     src/ui/tempo_controls.cpp
     src/ui/timeline_wav_lane.cpp

@@ -8,8 +8,8 @@
 #include "dsp/transport.hpp"
 #include "imgui.h"
 #include "model/midi_import.hpp"
-#include "model/midi_clip_arrangement.hpp"
-#include "model/midi_clip_clipboard.hpp"
+#include "model/clip_arrangement_midi.hpp"
+#include "model/clip_clipboard_midi.hpp"
 #include "model/tempo_grid.hpp"
 #include "ui/message_box.hpp"
 #include "ui/timeline.hpp"
@@ -203,7 +203,7 @@ void Midi::copy_track(int track) {
         clip.length = std::max<double>(clip.length, note.startBeat + note.duration);
     }
     clip.length = std::max(clip.length, MidiClipArrangement::kMinimumLength);
-    midi_clip_clipboard::copy(clip);
+    clip_clipboard_midi::copy(clip);
 }
 
 bool Midi::render_timeline(Timeline& timeline, const char* title) {

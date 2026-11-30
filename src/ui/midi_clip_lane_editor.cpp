@@ -2,8 +2,8 @@
 
 #include "imgui.h"
 #include "model/general_midi_programs.hpp"
-#include "model/midi_clip_arrangement.hpp"
-#include "model/midi_clip_clipboard.hpp"
+#include "model/clip_arrangement_midi.hpp"
+#include "model/clip_clipboard_midi.hpp"
 #include "model/tempo_grid.hpp"
 #include "ui/timeline.hpp"
 
@@ -156,7 +156,7 @@ double MidiClipLaneEditor::snap_start(const MidiClipArrangement& arrangement, do
 
 int MidiClipLaneEditor::paste(MidiClipArrangement& arrangement, int channel, double beat,
                               double seconds_per_pixel) {
-    const ArrangedMidiClip* copied = midi_clip_clipboard::get();
+    const ArrangedMidiClip* copied = clip_clipboard_midi::get();
     if (!copied || channel < 0 || channel >= arrangement.channel_count()) {
         return -1;
     }
@@ -480,10 +480,10 @@ void MidiClipLaneEditor::handle_keys(const Timeline& timeline, MidiClipArrangeme
         return;
     }
     if (selection && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_C)) {
-        midi_clip_clipboard::copy(arrangement.clips(selected_channel_)[selected_]);
+        clip_clipboard_midi::copy(arrangement.clips(selected_channel_)[selected_]);
     }
     if (selection && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_X)) {
-        midi_clip_clipboard::copy(arrangement.clips(selected_channel_)[selected_]);
+        clip_clipboard_midi::copy(arrangement.clips(selected_channel_)[selected_]);
         clip_removed(selected_channel_, selected_);
         arrangement.remove(selected_channel_, selected_);
         select(-1, -1);
@@ -526,7 +526,7 @@ void MidiClipLaneEditor::context_menu(MidiClipArrangement& arrangement) {
     }
     ImGui::Separator();
     if (ImGui::MenuItem("Paste MIDI track", "Ctrl+V", false,
-                        midi_clip_clipboard::get() != nullptr)) {
+                        clip_clipboard_midi::get() != nullptr)) {
         select(menu_channel_, paste(arrangement, menu_channel_, menu_beat_,
                                     menu_seconds_per_pixel_));
     }
@@ -539,10 +539,10 @@ void MidiClipLaneEditor::context_menu(MidiClipArrangement& arrangement) {
     }
     ImGui::Separator();
     if (ImGui::MenuItem("Copy", "Ctrl+C", false, on_clip)) {
-        midi_clip_clipboard::copy(clips[menu_clip_]);
+        clip_clipboard_midi::copy(clips[menu_clip_]);
     }
     if (ImGui::MenuItem("Cut", "Ctrl+X", false, on_clip)) {
-        midi_clip_clipboard::copy(clips[menu_clip_]);
+        clip_clipboard_midi::copy(clips[menu_clip_]);
         clip_removed(menu_channel_, menu_clip_);
         arrangement.remove(menu_channel_, menu_clip_);
         select(-1, -1);

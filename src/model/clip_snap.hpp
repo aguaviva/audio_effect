@@ -2,14 +2,14 @@
 
 #include <cstdint>
 
-class ClipArrangement;
+class WavClipArrangement;
 class TempoGrid;
 
 // Snapping for clip edits, as the piano roll snaps notes: every edge goes to the nearest grid
 // line. Another clip's edge wins over the grid when it is closer and within tolerance frames,
 // so clips can still be butted together off the grid.
 struct ClipSnap {
-    const ClipArrangement& arrangement;
+    const WavClipArrangement& arrangement;
     const TempoGrid& grid;
     uint32_t sample_rate;
     int64_t tolerance = 0; // frames

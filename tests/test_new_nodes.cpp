@@ -17,7 +17,7 @@
 #include "dsp/white_noise.hpp"
 #include "audio/sink_clock.hpp"
 #include "model/clip_clipboard.hpp"
-#include "model/midi_clip_arrangement.hpp"
+#include "model/clip_arrangement_midi.hpp"
 #include "model/clip_snap.hpp"
 #include "model/tempo_grid.hpp"
 #include "model/waveform_peaks.hpp"
@@ -275,11 +275,11 @@ TEST(timeline_plays_a_clip_from_where_it_is_placed) {
 
 // The whole of path's file at start, as the lane editor adds a picked file; its index or -1.
 static int add_file(MultiWavGenerator& node, int channel, const std::string& path, int64_t start) {
-    const WavLibrary::Entry& file = node.library().get(path);
+    const ContainerWav::Entry& file = node.library().get(path);
     if (!file.wav) {
         return -1;
     }
-    ArrangedClip clip;
+    ArrangedWavClip clip;
     clip.path = path;
     clip.start = start;
     clip.wav = file.wav;
@@ -296,7 +296,7 @@ TEST(timeline_track_holds_trimmed_clips_from_several_files) {
     CHECK(a != nullptr && b != nullptr);
     MultiWavGenerator timeline;
     CHECK(timeline.load("{\"channels\":6}"));
-    ClipArrangement& tracks = timeline.arrangement();
+    WavClipArrangement& tracks = timeline.arrangement();
     CHECK_EQ(add_file(timeline, 0, kDefaultWavPath, 0), 0);
     CHECK_EQ(add_file(timeline, 0, "assets/audio/rhythm.wav", 3000), 1);
     CHECK_EQ(add_file(timeline, 0, "assets/audio/does_not_exist.wav", 0), -1);
@@ -306,7 +306,7 @@ TEST(timeline_track_holds_trimmed_clips_from_several_files) {
     // Trimming moves the bounds into the file; the clip keeps its place in time.
     tracks.trim_start(0, 0, 500);
     tracks.trim_end(0, 0, 2000);
-    const ArrangedClip& first = tracks.clips(0)[0];
+    const ArrangedWavClip& first = tracks.clips(0)[0];
     CHECK_EQ(first.start, static_cast<int64_t>(500));
     CHECK_EQ(first.offset, static_cast<int64_t>(500));
     CHECK_EQ(first.frames(), static_cast<int64_t>(1500));
@@ -323,7 +323,7 @@ TEST(timeline_track_holds_trimmed_clips_from_several_files) {
     // A copy pasted on another track, of another node even, keeps the trim.
     clip_clipboard::copy(tracks.clips(0)[0]);
     CHECK(clip_clipboard::get() != nullptr);
-    ArrangedClip pasted = *clip_clipboard::get();
+    ArrangedWavClip pasted = *clip_clipboard::get();
     pasted.start = 10000;
     CHECK_EQ(tracks.add(4, pasted), 0);
     CHECK_EQ(tracks.clips(4)[0].offset, static_cast<int64_t>(500));
@@ -357,7 +357,7 @@ TEST(timeline_track_holds_trimmed_clips_from_several_files) {
     CHECK(saved.find("\"channel1_clips\"") != std::string::npos);
     MultiWavGenerator loaded;
     CHECK(loaded.load(saved));
-    const ClipArrangement& again = loaded.arrangement();
+    const WavClipArrangement& again = loaded.arrangement();
     CHECK_EQ(again.clips(0).size(), static_cast<size_t>(2));
     CHECK(again.clips(0)[1].path == "assets/audio/rhythm.wav");
     CHECK_EQ(again.clips(0)[1].start, static_cast<int64_t>(3000));
@@ -383,14 +383,14 @@ TEST(multi_wav_clip_can_move_between_lanes) {
     CHECK(node.load(R"({"channels":2})"));
     CHECK_EQ(add_file(node, 0, kDefaultWavPath, 100), 0);
 
-    ClipArrangement& tracks = node.arrangement();
+    WavClipArrangement& tracks = node.arrangement();
     tracks.trim_start(0, 0, 120);
     tracks.trim_end(0, 0, 160);
     const int moved = tracks.move_to_channel(0, 0, 1, 240);
     CHECK_EQ(moved, 0);
     CHECK(tracks.clips(0).empty());
     CHECK_EQ(tracks.clips(1).size(), static_cast<size_t>(1));
-    const ArrangedClip& clip = tracks.clips(1)[0];
+    const ArrangedWavClip& clip = tracks.clips(1)[0];
     CHECK(clip.path == kDefaultWavPath);
     CHECK_EQ(clip.start, static_cast<int64_t>(240));
     CHECK_EQ(clip.offset, static_cast<int64_t>(20));
@@ -592,9 +592,9 @@ TEST(removing_channels_drops_their_links) {
 
 TEST(clip_edits_snap_to_the_grid_and_to_other_clips) {
     TempoGrid grid; // 4/4 at 120 bpm, four lines a beat: one every 6000 frames
-    ClipArrangement arrangement(2);
-    WavLibrary library(kSampleRate);
-    ArrangedClip clip;
+    WavClipArrangement arrangement(2);
+    ContainerWav library(kSampleRate);
+    ArrangedWavClip clip;
     clip.path = kDefaultWavPath;
     clip.wav = library.get(kDefaultWavPath).wav;
     CHECK(clip.wav != nullptr);

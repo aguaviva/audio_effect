@@ -1,6 +1,6 @@
-#include "wav_library.hpp"
+#include "container_wav.hpp"
 
-const WavLibrary::Entry& WavLibrary::get(const std::string& path) {
+const ContainerWav::Entry& ContainerWav::get(const std::string& path) {
     Entry& e = entries_[path];
     if (!e.wav) {
         e.error.clear();

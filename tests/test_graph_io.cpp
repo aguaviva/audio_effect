@@ -288,7 +288,7 @@ TEST(graph_io_converts_clip_timelines_to_multi_wav) {
     CHECK_EQ(wavs->channel_count(), 6);
     CHECK_EQ(wavs->output_count(), 6);
 
-    const ClipArrangement& clips = wavs->arrangement();
+    const WavClipArrangement& clips = wavs->arrangement();
     CHECK_EQ(clips.clips(0).size(), static_cast<size_t>(2));
     CHECK(clips.clips(0)[0].path == wav);
     CHECK_EQ(clips.clips(0)[0].start, static_cast<int64_t>(100));

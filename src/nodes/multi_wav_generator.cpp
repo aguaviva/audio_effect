@@ -51,7 +51,7 @@ void MultiWavGenerator::sync() {
     ClipSchedule schedule;
     schedule.channels.resize(static_cast<size_t>(arrangement_.channel_count()));
     for (int ch = 0; ch < arrangement_.channel_count(); ++ch) {
-        for (const ArrangedClip& c : arrangement_.clips(ch)) {
+        for (const ArrangedWavClip& c : arrangement_.clips(ch)) {
             if (c.frames() > 0) {
                 schedule.channels[ch].push_back({c.wav, c.start, c.offset, c.frames()});
             }

@@ -2,7 +2,7 @@
 
 #include "dsp/midi_clip_player.hpp"
 #include "dsp/module.hpp"
-#include "model/midi_clip_arrangement.hpp"
+#include "model/clip_arrangement_midi.hpp"
 #include "ui/file_picker.hpp"
 #include "ui/midi_clip_lane_editor.hpp"
 
