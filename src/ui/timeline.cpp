@@ -225,7 +225,6 @@ void Timeline::BeginTrack(const char* id, float height) {
     lane_activated_ = ImGui::IsItemActivated();
     lane_active_ = ImGui::IsItemActive();
     lane_hovered_ = ImGui::IsItemHovered();
-    lane_claimed_ = false;
 
     ImDrawList* draw = ImGui::GetWindowDrawList();
     draw->AddRectFilled(lane_min_, lane_max_, kLaneBackground);
@@ -241,10 +240,6 @@ void Timeline::BeginTrack(const char* id, float height) {
 }
 
 void Timeline::EndTrack() {
-    if (lane_active_ && !lane_claimed_) {
-        seeked_ = true;
-        seek_ = MouseSeconds();
-    }
     ImGui::EndGroup();
     ImGui::PopClipRect();
     ImGui::PopID();

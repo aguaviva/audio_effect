@@ -45,8 +45,9 @@ public:
     virtual std::string save() const = 0;
     virtual bool load(const std::string& json) = 0;
     virtual bool render() = 0;
-    // Windows of the module's own, drawn outside the node editor once per frame.
-    virtual void render_window() {}
+    // Windows of the module's own, drawn outside the node editor once per frame. Their names
+    // include node_id, so ImGui keeps each window where it was left across runs.
+    virtual void render_window(int /*node_id*/) {}
     // Adds a source's tracks to the app's timeline; title names the node. Returns false when it
     // has none of its own, and the timeline shows it as one plain track.
     virtual bool render_timeline(Timeline& /*timeline*/, const char* /*title*/) { return false; }

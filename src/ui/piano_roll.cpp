@@ -219,9 +219,13 @@ void PianoRollEditor::Render(const char* id, ImVec2 size) {
     }
 
     const ImVec2 available = ImGui::GetContentRegionAvail();
-    const float height = size.y > 0.0f ? size.y : std::max(120.0f, available.y);
     const float key_width = std::clamp(size.x > 0.0f ? size.x * 0.14f : 58.0f, 48.0f, 96.0f);
     const float ruler_height = 2.0f * (ImGui::GetTextLineHeight() + 2.0f);
+    // Never taller than the whole keyboard.
+    const float keyboard_height = (high_pitch_ - low_pitch_ + 1) * row_height_ + ruler_height +
+                                  2.0f * ImGui::GetStyle().WindowPadding.y;
+    const float height = std::min(size.y > 0.0f ? size.y : std::max(120.0f, available.y),
+                                  keyboard_height);
     ImGuiWindowFlags child_flags = ImGuiWindowFlags_NoScrollWithMouse |
                                    ImGuiWindowFlags_NoScrollbar;
     // The ruler and the surfaces under it are stacked items that must touch.
@@ -253,6 +257,12 @@ void PianoRollEditor::Render(const char* id, ImVec2 size) {
     const ImVec2 ruler_size(std::max(1.0f, ImGui::GetContentRegionAvail().x), ruler_height);
     ImGui::InvisibleButton("##ruler_surface", ruler_size);
     const bool ruler_hovered = ImGui::IsItemHovered();
+    seeked_ = ImGui::IsItemActive();
+    if (seeked_) {
+        seek_seconds_ = std::max(
+            0.0f, SecondsAtBeat(BeatAt(ImGui::GetIO().MousePos.x, ruler_origin)));
+        playhead_seconds_ = seek_seconds_;
+    }
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     const ImVec2 canvas_size(ruler_size.x, std::max(1.0f, ImGui::GetContentRegionAvail().y));
     ImGui::InvisibleButton("##grid_surface", canvas_size);
@@ -261,6 +271,7 @@ void PianoRollEditor::Render(const char* id, ImVec2 size) {
         FrameNow(canvas_size.x, canvas_size.y);
     }
     ClampScrollX(canvas_size.x);
+    ClampScrollY(canvas_size.y);
     HandleNavigation(origin, canvas_size, key_hovered || canvas_hovered || ruler_hovered);
     HandleEditing(origin, canvas_size, canvas_hovered);
     FollowPlayhead(canvas_size.x);

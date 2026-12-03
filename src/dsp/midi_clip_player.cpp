@@ -6,46 +6,10 @@
 #include <cmath>
 #include <utility>
 
-MidiSynthRack::MidiSynthRack(const std::string& soundfont_path, int channels,
-                             float sample_rate, std::string& error) {
-    voices_.resize(static_cast<size_t>(std::clamp(channels, 1, MidiClipArrangement::kMaxChannels)));
-    for (Voice& voice : voices_) {
-        voice.settings = new_fluid_settings();
-        if (!voice.settings) {
-            error = "FluidSynth could not create settings.";
-            return;
-        }
-        fluid_settings_t* settings = voice.settings;
-        if (fluid_settings_setnum(settings, "synth.sample-rate", sample_rate) != FLUID_OK ||
-            fluid_settings_setnum(settings, "synth.gain", 0.6) != FLUID_OK ||
-            fluid_settings_setint(settings, "synth.reverb.active", 0) != FLUID_OK ||
-            fluid_settings_setint(settings, "synth.chorus.active", 0) != FLUID_OK) {
-            error = "FluidSynth rejected its audio settings.";
-            return;
-        }
-        voice.synth = new_fluid_synth(settings);
-        if (!voice.synth) {
-            error = "FluidSynth could not create a synthesizer.";
-            return;
-        }
-        const int soundfont_id =
-            fluid_synth_sfload(voice.synth, soundfont_path.c_str(), 1);
-        if (soundfont_id < 0) {
-            error = "FluidSynth could not load the SoundFont.";
-            return;
-        }
-        voice.soundfont_id = soundfont_id;
-    }
-}
-
-MidiSynthRack::~MidiSynthRack() {
-    for (Voice& voice : voices_) {
-        if (voice.synth) {
-            delete_fluid_synth(voice.synth);
-        }
-        if (voice.settings) {
-            delete_fluid_settings(voice.settings);
-        }
+MidiSynthRack::MidiSynthRack(std::vector<std::unique_ptr<MidiSynth>> synths) {
+    voices_.resize(synths.size());
+    for (size_t i = 0; i < synths.size(); ++i) {
+        voices_[i].synth = std::move(synths[i]);
     }
 }
 
@@ -71,38 +35,44 @@ void MidiClipPlayer::collect() {
     rack_handoff_.collect();
 }
 
-void MidiClipPlayer::reset_voice(MidiSynthRack::Voice& voice, int program,
-                                 const MidiClipSchedule& schedule, size_t channel,
-                                 double beat) {
-    fluid_synth_t* synth = voice.synth;
-    fluid_synth_system_reset(synth);
-    fluid_synth_program_select(synth, 0, voice.soundfont_id, 0,
-                               static_cast<int>(std::clamp(program, 0, 127)));
-    voice.active_notes.fill(0);
-    const auto& spans = schedule.spans[channel];
-    std::array<int, 128> velocities{};
-    for (const MidiClipSchedule::NoteSpan& span : spans) {
-        if (span.start <= beat && beat < span.end) {
-            ++voice.active_notes[static_cast<size_t>(span.pitch)];
-            velocities[static_cast<size_t>(span.pitch)] =
-                std::max(velocities[static_cast<size_t>(span.pitch)], span.velocity);
+void MidiClipPlayer::reset_voice(MidiSynthRack::Voice& voice, const MidiClipSchedule& schedule,
+                                 size_t channel, double beat) {
+    MidiSynth& synth = *voice.synth;
+    synth.reset();
+    const std::vector<int>& programs = schedule.programs[channel];
+    for (size_t midi_channel = 0; midi_channel < programs.size(); ++midi_channel) {
+        if (programs[midi_channel] >= 0) {
+            synth.program_change(static_cast<int>(midi_channel), programs[midi_channel]);
         }
     }
-    for (size_t pitch = 0; pitch < voice.active_notes.size(); ++pitch) {
-        if (voice.active_notes[pitch] > 0) {
-            fluid_synth_noteon(synth, 0, static_cast<int>(pitch), velocities[pitch]);
+    for (auto& notes : voice.active_notes) {
+        notes.fill(0);
+    }
+    std::array<std::array<int, 128>, MidiClipSchedule::kMidiChannels> velocities{};
+    for (const MidiClipSchedule::NoteSpan& span : schedule.spans[channel]) {
+        if (span.start <= beat && beat < span.end) {
+            const size_t ch = static_cast<size_t>(span.midi_channel);
+            const size_t pitch = static_cast<size_t>(span.pitch);
+            ++voice.active_notes[ch][pitch];
+            velocities[ch][pitch] = std::max(velocities[ch][pitch], span.velocity);
+        }
+    }
+    for (size_t ch = 0; ch < voice.active_notes.size(); ++ch) {
+        for (size_t pitch = 0; pitch < voice.active_notes[ch].size(); ++pitch) {
+            if (voice.active_notes[ch][pitch] > 0) {
+                synth.note_on(static_cast<int>(ch), static_cast<int>(pitch),
+                              velocities[ch][pitch]);
+            }
         }
     }
 }
 
 void MidiClipPlayer::render_voice(MidiSynthRack::Voice& voice, float* output, size_t offset,
                                   size_t frames) {
-    fluid_synth_t* synth = voice.synth;
     size_t rendered = 0;
     while (rendered < frames) {
         const size_t count = std::min(frames - rendered, voice.left.size());
-        fluid_synth_write_float(synth, static_cast<int>(count), voice.left.data(), 0, 1,
-                                voice.right.data(), 0, 1);
+        voice.synth->render(voice.left.data(), voice.right.data(), count);
         if (output) {
             for (size_t i = 0; i < count; ++i) {
                 output[2 * (offset + rendered + i)] = voice.left[i];
@@ -141,8 +111,7 @@ void MidiClipPlayer::render(float* const* outputs, int output_count, int64_t fra
     for (int channel = 0; channel < channels; ++channel) {
         MidiSynthRack::Voice& voice = rack->voices_[static_cast<size_t>(channel)];
         if (reset) {
-            reset_voice(voice, schedule->programs[static_cast<size_t>(channel)], *schedule,
-                        static_cast<size_t>(channel), start_beat);
+            reset_voice(voice, *schedule, static_cast<size_t>(channel), start_beat);
         }
 
         const auto& events = schedule->events[static_cast<size_t>(channel)];
@@ -165,14 +134,15 @@ void MidiClipPlayer::render(float* const* outputs, int output_count, int64_t fra
             render_voice(voice, outputs[channel], cursor, at - cursor);
             cursor = at;
 
-            unsigned& active = voice.active_notes[static_cast<size_t>(event->pitch)];
+            unsigned& active = voice.active_notes[static_cast<size_t>(event->midi_channel)]
+                                                 [static_cast<size_t>(event->pitch)];
             if (event->note_on) {
                 if (active == 0) {
-                    fluid_synth_noteon(voice.synth, 0, event->pitch, event->velocity);
+                    voice.synth->note_on(event->midi_channel, event->pitch, event->velocity);
                 }
                 ++active;
             } else if (active > 0 && --active == 0) {
-                fluid_synth_noteoff(voice.synth, 0, event->pitch);
+                voice.synth->note_off(event->midi_channel, event->pitch);
             }
             ++event;
         }

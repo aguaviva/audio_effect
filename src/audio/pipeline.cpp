@@ -86,27 +86,9 @@ void render_chunk(GraphProcessor& processor, AudioChunk& chunk, std::vector<floa
     }
 }
 
-#ifdef __EMSCRIPTEN__
-// No threads on the web: the playback callback renders each block itself.
-std::unique_ptr<AudioChunk> next_played_chunk(AudioPipeline& pipe) {
-    static GraphProcessor processor(static_cast<float>(kSampleRate));
-    static std::vector<float> out;
-    auto chunk = pipe.cap_to_filter.pop();
-    if (!chunk) {
-        chunk = pipe.free_pool.pop();
-        if (!chunk) {
-            return nullptr;
-        }
-        std::fill(chunk->samples.begin(), chunk->samples.end(), 0.0f);
-    }
-    render_chunk(processor, *chunk, out);
-    return chunk;
-}
-#else
 std::unique_ptr<AudioChunk> next_played_chunk(AudioPipeline& pipe) {
     return pipe.filter_to_play.pop();
 }
-#endif
 
 void playback_data_callback(ma_device* device, void* output, const void* /*input*/,
                             ma_uint32 frame_count) {
@@ -186,7 +168,6 @@ bool init_device(AudioPipeline& pipe, ma_device_type type, const std::string& na
     return true;
 }
 
-#ifndef __EMSCRIPTEN__
 // Sleeps until start + n * period, so per-wakeup lateness does not accumulate.
 class PeriodClock {
 public:
@@ -288,7 +269,6 @@ void silent_capture_producer() {
         clock.wait_next();
     }
 }
-#endif
 
 } // namespace
 
@@ -353,13 +333,8 @@ bool AudioPipeline::open_audio(const char* capture_device, const char* playback_
     }
 
     std::string capture_error;
-#ifdef __EMSCRIPTEN__
-    // Opening capture asks for the microphone; wait until a patch has an Audio Input.
-    capture_error = "No capture until a patch uses Audio Input";
-#else
     capture_ready = init_device(*this, ma_device_type_capture, capture_device_, &capture,
                                capture_error);
-#endif
 
     std::string playback_error;
     playback_ready = init_device(*this, ma_device_type_playback, playback_device_, &playback,
@@ -385,13 +360,11 @@ bool AudioPipeline::open_audio(const char* capture_device, const char* playback_
 }
 
 void AudioPipeline::start_silent_capture() {
-#ifndef __EMSCRIPTEN__
     if (silent_capture.joinable()) {
         return;
     }
     silent_running.store(true, std::memory_order_relaxed);
     silent_capture = std::thread(silent_capture_producer);
-#endif
 }
 
 void AudioPipeline::stop_silent_capture() {
@@ -491,9 +464,7 @@ bool AudioPipeline::set_playback_device(const char* device, std::string& error) 
 void AudioPipeline::start() {
     offline_mode = false;
     running.store(true, std::memory_order_relaxed);
-#ifndef __EMSCRIPTEN__
     filter = std::thread(filter_processor);
-#endif
 
     std::lock_guard<std::mutex> lock(device_mutex);
     if (capture_ready) {
@@ -520,9 +491,7 @@ void AudioPipeline::start_offline() {
     running.store(true, std::memory_order_relaxed);
     period_size = AUDIO_PERIOD_FRAMES;
     samples_per_period = period_size * CHANNELS;
-#ifndef __EMSCRIPTEN__
     filter = std::thread(offline_processor);
-#endif
 }
 
 void AudioPipeline::stop() {

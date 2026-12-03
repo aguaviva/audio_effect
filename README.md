@@ -109,10 +109,12 @@ src/
   graph/                   # graph model, compile, I/O, DSP execution
   graph/legacy_patch.*     # converts node kinds that no longer exist while a patch loads
   model/                   # UI-thread data: song grid, clip arrangement, WAV library, MIDI import
-  nodes/                   # nodes built from the modules below (Multi WAV)
+  nodes/                   # nodes built from the modules below (Multi WAV, Multi MIDI and
+                           # their shared base, multi_clip_node)
   ui/node_editor_ui.*      # imnodes editor
   ui/timeline*.*           # the timeline and its lane kinds (WAV, notes, band, group title)
-  ui/clip_lane_editor.*    # editing WAV clips in timeline lanes
+  ui/clip_lane_editor*.*   # editing clips in timeline lanes: shared, WAV and MIDI
+  ui/piano_roll.*          # the piano roll; song_piano_roll.* runs one in step with the song
   dsp/                     # effect / source implementations; transport, clip player and
                            # MIDI sequencer for the audio thread
 tests/                     # headless unit tests (./build/graph_tests)
@@ -131,7 +133,7 @@ third_party/
 - GLFW and OpenGL development libraries.
 - On Linux: `libglfw3-dev` (miniaudio uses ALSA/Pulse/JACK via `dlopen`; no `libasound` link required).
 - On Windows: GLFW (vcpkg `glfw3` or system install).
-- Native builds compile the bundled FluidSynth submodule. Multi MIDI loads a General MIDI
+- The build compiles the bundled FluidSynth submodule. Multi MIDI loads a General MIDI
   SoundFont (`.sf2`) selected by the user at runtime; the SoundFont is not bundled.
 
 ### Commands (CMake — preferred)
@@ -158,15 +160,4 @@ button. In the Multi MIDI timeline, right-click a channel to create an empty tra
 in the shared piano roll, shown at that clip's position and range in the song timeline.
 Each channel has its own output pin and General MIDI
 instrument selector. Choose a `.sf2` SoundFont in the node; MIDI clips follow the shared project
-tempo grid. Multi MIDI is available in native builds with FluidSynth.
-
-### Web build (Emscripten)
-
-```bash
-source <emsdk>/emsdk_env.sh
-emcmake cmake -S . -B build-web
-cmake --build build-web
-python3 -m http.server -d build-web 8080   # open http://localhost:8080/audio_effect_gui.html
-```
-
-Only `assets/patches/` is preloaded into the page; WAVs are not bundled. A patch's WAV Player stays silent until you press its **...** button and upload a WAV from your machine. The file is copied into the page's in-memory file system under `/uploads/`. There are no threads on the web: the playback callback renders each block itself. The browser starts audio on the first click. The microphone is only opened when a patch uses Audio Input. Load/Save Graph and WAV Recorder still use the in-page file system, so they can't reach your own files yet.
+tempo grid.

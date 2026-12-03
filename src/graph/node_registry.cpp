@@ -24,9 +24,7 @@
 #include "dsp/white_noise.hpp"
 #include "dsp/gen_midi.hpp"
 #include "nodes/multi_wav_generator.hpp"
-#ifndef __EMSCRIPTEN__
 #include "nodes/multi_midi_generator.hpp"
-#endif
 
 namespace {
 
@@ -57,9 +55,7 @@ const std::vector<NodeKind>& node_kinds() {
         {"Midi Generator", "Sources", make<Midi>},
         {"White Noise", "Sources", make<WhiteNoise>},
         {"Multi WAV", "Sources", make<MultiWavGenerator>},
-#ifndef __EMSCRIPTEN__
         {"Multi MIDI", "Sources", make<MultiMidiGenerator>},
-#endif
         {"Echo", "Effects", make<EchoEffect>},
         {"Preamp", "Effects", make<Preamp>},
         {"High-Pass Filter", "Effects", make<DynamicHighPassFilter>},

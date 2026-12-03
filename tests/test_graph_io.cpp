@@ -289,20 +289,20 @@ TEST(graph_io_converts_clip_timelines_to_multi_wav) {
     CHECK_EQ(wavs->output_count(), 6);
 
     const WavClipArrangement& clips = wavs->arrangement();
-    CHECK_EQ(clips.clips(0).size(), static_cast<size_t>(2));
-    CHECK(clips.clips(0)[0].path == wav);
-    CHECK_EQ(clips.clips(0)[0].start, static_cast<int64_t>(100));
-    CHECK_EQ(clips.clips(0)[0].offset, static_cast<int64_t>(50));
-    CHECK_EQ(clips.clips(0)[0].frames(), static_cast<int64_t>(400));
-    CHECK_EQ(clips.clips(0)[1].start, static_cast<int64_t>(9000));
-    CHECK_EQ(clips.clips(0)[1].length, static_cast<int64_t>(-1));
-    CHECK(clips.clips(1).empty());
-    CHECK_EQ(clips.clips(2).size(), static_cast<size_t>(1));
-    CHECK_EQ(clips.clips(2)[0].start, static_cast<int64_t>(2500));
-    CHECK_EQ(clips.clips(2)[0].offset, static_cast<int64_t>(0));
+    CHECK_EQ(clips.clip_count(0), 2);
+    CHECK(clips.clip(0, 0).label == wav);
+    CHECK_EQ(clips.clip(0, 0).start, static_cast<int64_t>(100));
+    CHECK_EQ(clips.clip(0, 0).offset, static_cast<int64_t>(50));
+    CHECK_EQ(clips.clip(0, 0).frames(), static_cast<int64_t>(400));
+    CHECK_EQ(clips.clip(0, 1).start, static_cast<int64_t>(9000));
+    CHECK_EQ(clips.clip(0, 1).length, static_cast<int64_t>(-1));
+    CHECK(clips.clip_count(1) == 0);
+    CHECK_EQ(clips.clip_count(2), 1);
+    CHECK_EQ(clips.clip(2, 0).start, static_cast<int64_t>(2500));
+    CHECK_EQ(clips.clip(2, 0).offset, static_cast<int64_t>(0));
     // A missing file keeps its clip.
-    CHECK_EQ(clips.clips(5).size(), static_cast<size_t>(1));
-    CHECK_EQ(clips.clips(5)[0].length, static_cast<int64_t>(9));
+    CHECK_EQ(clips.clip_count(5), 1);
+    CHECK_EQ(clips.clip(5, 0).length, static_cast<int64_t>(9));
 
     // Every link from its pins survives, on the same pins.
     CHECK_EQ(g.links().size(), static_cast<size_t>(4));
@@ -322,7 +322,7 @@ TEST(graph_io_converts_clip_timelines_to_multi_wav) {
     const auto* reloaded = again.find_node(7)->as<MultiWavGenerator>();
     CHECK(reloaded != nullptr);
     CHECK_EQ(reloaded->channel_count(), 6);
-    CHECK_EQ(reloaded->arrangement().clips(0)[0].offset, static_cast<int64_t>(50));
-    CHECK_EQ(reloaded->arrangement().clips(2)[0].start, static_cast<int64_t>(2500));
+    CHECK_EQ(reloaded->arrangement().clip(0, 0).offset, static_cast<int64_t>(50));
+    CHECK_EQ(reloaded->arrangement().clip(2, 0).start, static_cast<int64_t>(2500));
     CHECK_EQ(again.links().size(), static_cast<size_t>(4));
 }

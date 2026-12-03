@@ -25,7 +25,7 @@ void transport_controls(bool small) {
         t.seek(0);
     }
     ImGui::SameLine();
-    const double seconds = static_cast<double>(t.position()) / kSampleRate;
+    const double seconds = t.seconds();
     const TempoGrid& grid = song_grid();
     const double beat = grid.beat_at_seconds(seconds);
     const double bar = std::floor(beat / grid.beats_per_bar());

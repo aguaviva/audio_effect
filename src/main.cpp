@@ -10,16 +10,39 @@
 
 #include <GLFW/glfw3.h>
 
-#ifdef __EMSCRIPTEN__
-#include <emscripten.h>
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #endif
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <string>
 
 namespace {
+
+// imgui.ini beside the executable, so window placement survives whatever directory the app is
+// started from; empty when the executable cannot be found (ImGui then uses the working one).
+std::string settings_path() {
+    std::error_code ec;
+#ifdef _WIN32
+    wchar_t buffer[MAX_PATH];
+    const DWORD length = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
+    if (length == 0 || length == MAX_PATH) {
+        return {};
+    }
+    const std::filesystem::path exe(buffer);
+#else
+    const std::filesystem::path exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+    if (ec) {
+        return {};
+    }
+#endif
+    return (exe.parent_path() / "imgui.ini").string();
+}
 
 struct App {
     GLFWwindow* window = nullptr;
@@ -49,7 +72,6 @@ void draw_frame(App& app) {
 } // namespace
 
 int main(int argc, char** argv) {
-    // Static: on the web main() returns and the browser keeps calling draw_frame().
     static App app;
     AudioGraph& graph = app.graph;
     NodeEditorUiState& ui_state = app.ui_state;
@@ -84,9 +106,6 @@ int main(int argc, char** argv) {
 
     int width = 1280;
     int height = 800;
-#ifdef __EMSCRIPTEN__
-    const char* glsl_version = nullptr; // the backend picks GLSL ES 3.00 for WebGL 2
-#else
     const char* glsl_version = "#version 130";
     GLFWmonitor* monitor = glfwGetPrimaryMonitor();
     if (const GLFWvidmode* mode = monitor ? glfwGetVideoMode(monitor) : nullptr) {
@@ -101,7 +120,6 @@ int main(int argc, char** argv) {
         width = 1600;
         height = 900;
     }
-#endif
     app.window = glfwCreateWindow(width, height, "Audio Effect — Node Graph", nullptr, nullptr);
     if (!app.window) {
         std::fprintf(stderr, "Failed to create GLFW window\n");
@@ -116,18 +134,16 @@ int main(int argc, char** argv) {
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    static const std::string ini_path = settings_path();
+    if (!ini_path.empty()) {
+        io.IniFilename = ini_path.c_str();
+    }
     ImGui::StyleColorsDark();
 
     ImGui_ImplGlfw_InitForOpenGL(app.window, true);
-#ifdef __EMSCRIPTEN__
-    ImGui_ImplGlfw_InstallEmscriptenCallbacks(app.window, "#canvas");
-#endif
     ImGui_ImplOpenGL3_Init(glsl_version);
     node_editor_init();
 
-#ifdef __EMSCRIPTEN__
-    emscripten_set_main_loop_arg([](void* p) { draw_frame(*static_cast<App*>(p)); }, &app, 0, false);
-#else
     while (!glfwWindowShouldClose(app.window)) {
         draw_frame(app);
     }
@@ -140,6 +156,5 @@ int main(int argc, char** argv) {
     ImGui::DestroyContext();
     glfwDestroyWindow(app.window);
     glfwTerminate();
-#endif
     return 0;
 }

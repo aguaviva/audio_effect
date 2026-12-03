@@ -7,30 +7,6 @@
 #include <cctype>
 #include <filesystem>
 
-#ifdef __EMSCRIPTEN__
-#include <emscripten.h>
-
-// Opens the browser's file picker and copies the chosen file into dir in the page's file system.
-EM_JS(void, upload_file_to, (const char* dir, const char* accept), {
-    const d = UTF8ToString(dir);
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = UTF8ToString(accept);
-    input.onchange = async () => {
-        const file = input.files[0];
-        if (!file) return;
-        try {
-            const bytes = new Uint8Array(await file.arrayBuffer());
-            FS.mkdirTree(d);
-            FS.writeFile(d + '/' + file.name, bytes);
-        } catch (e) {
-            console.error('Upload of ' + file.name + ' failed:', e);
-        }
-    };
-    input.click();
-});
-#endif
-
 void open_browser_near_path(ImGui::FileBrowser& browser, const char* path_hint,
                             bool enter_filename) {
     namespace fs = std::filesystem;
@@ -54,26 +30,6 @@ FilePicker::FilePicker(const char* title, const char* extension)
 
 FilePicker::~FilePicker() = default;
 
-#ifdef __EMSCRIPTEN__
-void FilePicker::open(const std::string& /*current_path*/) {
-    // A fresh directory per upload, so poll() finds only the file from this upload.
-    static int uploads = 0;
-    upload_dir_ = "/uploads/" + std::to_string(++uploads);
-    upload_file_to(upload_dir_.c_str(), extension_.c_str());
-}
-
-std::string FilePicker::poll() {
-    if (upload_dir_.empty()) {
-        return {};
-    }
-    std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(upload_dir_, ec)) {
-        upload_dir_.clear();
-        return entry.path().string();
-    }
-    return {};
-}
-#else
 void FilePicker::open(const std::string& current_path) {
     if (!browser_) {
         browser_ = std::make_unique<ImGui::FileBrowser>(ImGuiFileBrowserFlags_CloseOnEsc |
@@ -100,4 +56,3 @@ std::string FilePicker::poll() {
     browser_->ClearSelected();
     return picked;
 }
-#endif

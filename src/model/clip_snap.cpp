@@ -1,25 +1,26 @@
 #include "clip_snap.hpp"
 
-#include "model/clip_arrangement_wav.hpp"
+#include "model/clip_arrangement.hpp"
+#include "model/clip_timebase.hpp"
 #include "model/tempo_grid.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 
-int64_t ClipSnap::edge(int64_t frame, int channel, int index) const {
-    const double seconds = static_cast<double>(frame) / sample_rate;
-    int64_t snapped = std::llround(grid.snap_seconds(seconds) * sample_rate);
-    int64_t best = std::min(std::abs(snapped - frame), tolerance + 1);
+int64_t ClipSnap::edge(int64_t position, int channel, int index) const {
+    const double seconds = timebase.seconds_at(position);
+    int64_t snapped = timebase.position_at(grid.snap_seconds(seconds));
+    double best = std::abs(timebase.seconds_at(snapped) - seconds);
     for (int ch = 0; ch < arrangement.channel_count(); ++ch) {
-        const auto& clips = arrangement.clips(ch);
-        for (int i = 0; i < static_cast<int>(clips.size()); ++i) {
-            if ((ch == channel && i == index) || clips[i].frames() == 0) {
+        for (int i = 0; i < arrangement.clip_count(ch); ++i) {
+            const Clip& c = arrangement.clip(ch, i);
+            if ((ch == channel && i == index) || c.end() <= c.start) {
                 continue;
             }
-            for (int64_t e : {clips[i].start, clips[i].end()}) {
-                if (std::abs(e - frame) <= tolerance && std::abs(e - frame) < best) {
-                    best = std::abs(e - frame);
+            for (int64_t e : {c.start, c.end()}) {
+                const double distance = std::abs(timebase.seconds_at(e) - seconds);
+                if (distance <= tolerance && distance < best) {
+                    best = distance;
                     snapped = e;
                 }
             }
@@ -31,7 +32,9 @@ int64_t ClipSnap::edge(int64_t frame, int channel, int index) const {
 int64_t ClipSnap::start(int64_t start, int64_t length, int channel, int index) const {
     const int64_t by_start = edge(start, channel, index);
     const int64_t by_end = edge(start + length, channel, index) - length;
-    if (by_end >= 0 && std::abs(by_end - start) < std::abs(by_start - start)) {
+    const double seconds = timebase.seconds_at(start);
+    if (by_end >= 0 && std::abs(timebase.seconds_at(by_end) - seconds) <
+                           std::abs(timebase.seconds_at(by_start) - seconds)) {
         return by_end;
     }
     return by_start;

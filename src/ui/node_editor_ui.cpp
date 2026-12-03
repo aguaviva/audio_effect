@@ -339,9 +339,7 @@ static void draw_profiler(const AudioGraph& graph, NodeEditorUiState& state) {
     if (!state.show_profiler) {
         return;
     }
-    const ImGuiWindowFlags flags =
-        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings;
-    if (ImGui::Begin("Profiler", &state.show_profiler, flags) &&
+    if (ImGui::Begin("Profiler", &state.show_profiler, ImGuiWindowFlags_AlwaysAutoResize) &&
         ImGui::BeginTable("profile", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
         ImGui::TableSetupColumn("Module");
         ImGui::TableSetupColumn("Time per block");
@@ -375,7 +373,7 @@ static void draw_timeline(AudioGraph& graph, NodeEditorUiState& state) {
                             ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(1100.0f, 420.0f), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowBgAlpha(1.0f);
-    if (!ImGui::Begin("Timeline", &state.show_timeline, ImGuiWindowFlags_NoSavedSettings)) {
+    if (!ImGui::Begin("Timeline", &state.show_timeline)) {
         ImGui::End();
         return;
     }
@@ -397,7 +395,7 @@ static void draw_timeline(AudioGraph& graph, NodeEditorUiState& state) {
     ImGui::TextDisabled("   Space plays and pauses; press the ruler or a track to move the cursor. "
                         "Wheel zooms, Shift+wheel scrolls. View > Timeline Tracks shows or hides "
                         "each source.");
-    state.timeline.Begin("##tracks", static_cast<double>(clock.position()) / kSampleRate);
+    state.timeline.Begin("##tracks", clock.seconds());
     for (auto& node : graph.nodes()) {
         if (!is_source(*node.module) || state.hidden_from_timeline.count(node.id)) {
             continue;
@@ -418,7 +416,7 @@ static void draw_timeline(AudioGraph& graph, NodeEditorUiState& state) {
     state.timeline.End();
     double seconds = 0.0;
     if (state.timeline.Seeked(&seconds)) {
-        clock.seek(static_cast<int64_t>(seconds * kSampleRate));
+        clock.seek_seconds(seconds);
     }
     ImGui::End();
 }
@@ -651,7 +649,7 @@ void node_editor_draw(AudioGraph& graph, NodeEditorUiState& state) {
     process_file_browsers(graph, state);
     for (auto& node : graph.nodes()) {
         std::unique_lock<std::mutex> control_lock = control_lock_for(*node.module);
-        node.module->render_window();
+        node.module->render_window(node.id);
     }
     draw_timeline(graph, state);
     draw_profiler(graph, state);

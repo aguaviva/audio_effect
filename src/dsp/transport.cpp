@@ -1,6 +1,9 @@
 #include "transport.hpp"
 
+#include "dsp/module.hpp"
+
 #include <algorithm>
+#include <cmath>
 
 namespace {
 constexpr auto kRelaxed = std::memory_order_relaxed;
@@ -12,9 +15,13 @@ void Transport::pause() { playing_request_.store(false, kRelaxed); }
 
 void Transport::seek(int64_t frame) { seek_request_.store(std::max<int64_t>(frame, 0), kRelaxed); }
 
+void Transport::seek_seconds(double seconds) { seek(std::llround(seconds * kSampleRate)); }
+
 bool Transport::playing() const { return playing_request_.load(kRelaxed); }
 
 int64_t Transport::position() const { return sink_frame_.load(kRelaxed); }
+
+double Transport::seconds() const { return static_cast<double>(position()) / kSampleRate; }
 
 void Transport::begin_block() {
     playing_.store(playing_request_.load(kRelaxed), kRelaxed);

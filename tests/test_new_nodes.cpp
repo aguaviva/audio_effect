@@ -4,6 +4,7 @@
 #include "dsp/denormals.hpp"
 #include "dsp/dry_wet_mix.hpp"
 #include "dsp/eq_three_band.hpp"
+#include "dsp/fluid_midi_synth.hpp"
 #include "dsp/gen_midi.hpp"
 #include "dsp/guitar_pedals.hpp"
 #include "dsp/mixer.hpp"
@@ -19,6 +20,7 @@
 #include "model/clip_clipboard.hpp"
 #include "model/clip_arrangement_midi.hpp"
 #include "model/clip_snap.hpp"
+#include "model/clip_timebase.hpp"
 #include "model/tempo_grid.hpp"
 #include "model/waveform_peaks.hpp"
 #include "nodes/multi_wav_generator.hpp"
@@ -280,7 +282,7 @@ static int add_file(MultiWavGenerator& node, int channel, const std::string& pat
         return -1;
     }
     ArrangedWavClip clip;
-    clip.path = path;
+    clip.label = path;
     clip.start = start;
     clip.wav = file.wav;
     clip.peaks = file.peaks;
@@ -301,35 +303,35 @@ TEST(timeline_track_holds_trimmed_clips_from_several_files) {
     CHECK_EQ(add_file(timeline, 0, "assets/audio/rhythm.wav", 3000), 1);
     CHECK_EQ(add_file(timeline, 0, "assets/audio/does_not_exist.wav", 0), -1);
     CHECK(!timeline.library().get("assets/audio/does_not_exist.wav").error.empty());
-    CHECK_EQ(tracks.clips(0).size(), static_cast<size_t>(2));
+    CHECK_EQ(tracks.clip_count(0), 2);
 
     // Trimming moves the bounds into the file; the clip keeps its place in time.
     tracks.trim_start(0, 0, 500);
     tracks.trim_end(0, 0, 2000);
-    const ArrangedWavClip& first = tracks.clips(0)[0];
+    const ArrangedWavClip& first = tracks.clip(0, 0);
     CHECK_EQ(first.start, static_cast<int64_t>(500));
     CHECK_EQ(first.offset, static_cast<int64_t>(500));
     CHECK_EQ(first.frames(), static_cast<int64_t>(1500));
     // Neither edge goes past the file, and a clip keeps at least a frame.
     tracks.trim_start(0, 0, 0);
-    CHECK_EQ(tracks.clips(0)[0].offset, static_cast<int64_t>(0));
+    CHECK_EQ(tracks.clip(0, 0).offset, static_cast<int64_t>(0));
     tracks.trim_start(0, 0, 5000);
-    CHECK_EQ(tracks.clips(0)[0].frames(), static_cast<int64_t>(1));
+    CHECK_EQ(tracks.clip(0, 0).frames(), static_cast<int64_t>(1));
     tracks.trim_start(0, 0, 500);
     tracks.trim_end(0, 1, 1 << 30);
-    CHECK_EQ(tracks.clips(0)[1].frames(), static_cast<int64_t>(b->interleaved_stereo.size() / 2));
+    CHECK_EQ(tracks.clip(0, 1).frames(), static_cast<int64_t>(b->interleaved_stereo.size() / 2));
     tracks.trim_end(0, 1, 3100);
 
     // A copy pasted on another track, of another node even, keeps the trim.
-    clip_clipboard::copy(tracks.clips(0)[0]);
+    clip_clipboard::copy(tracks.clip(0, 0));
     CHECK(clip_clipboard::get() != nullptr);
-    ArrangedWavClip pasted = *clip_clipboard::get();
+    ArrangedWavClip pasted = static_cast<const ArrangedWavClip&>(*clip_clipboard::get());
     pasted.start = 10000;
     CHECK_EQ(tracks.add(4, pasted), 0);
-    CHECK_EQ(tracks.clips(4)[0].offset, static_cast<int64_t>(500));
-    CHECK_EQ(tracks.clips(4)[0].frames(), static_cast<int64_t>(1500));
+    CHECK_EQ(tracks.clip(4, 0).offset, static_cast<int64_t>(500));
+    CHECK_EQ(tracks.clip(4, 0).frames(), static_cast<int64_t>(1500));
     const int duplicate = tracks.duplicate(4, 0);
-    CHECK_EQ(tracks.clips(4)[duplicate].start, static_cast<int64_t>(11500));
+    CHECK_EQ(tracks.clip(4, duplicate).start, static_cast<int64_t>(11500));
     tracks.remove(4, duplicate);
 
     // Played only after sync() hands the edits over.
@@ -358,23 +360,23 @@ TEST(timeline_track_holds_trimmed_clips_from_several_files) {
     MultiWavGenerator loaded;
     CHECK(loaded.load(saved));
     const WavClipArrangement& again = loaded.arrangement();
-    CHECK_EQ(again.clips(0).size(), static_cast<size_t>(2));
-    CHECK(again.clips(0)[1].path == "assets/audio/rhythm.wav");
-    CHECK_EQ(again.clips(0)[1].start, static_cast<int64_t>(3000));
-    CHECK_EQ(again.clips(0)[1].frames(), static_cast<int64_t>(100));
-    CHECK_EQ(again.clips(4)[0].offset, static_cast<int64_t>(500));
-    CHECK_EQ(again.clips(4)[0].frames(), static_cast<int64_t>(1500));
+    CHECK_EQ(again.clip_count(0), 2);
+    CHECK(again.clip(0, 1).label == "assets/audio/rhythm.wav");
+    CHECK_EQ(again.clip(0, 1).start, static_cast<int64_t>(3000));
+    CHECK_EQ(again.clip(0, 1).frames(), static_cast<int64_t>(100));
+    CHECK_EQ(again.clip(4, 0).offset, static_cast<int64_t>(500));
+    CHECK_EQ(again.clip(4, 0).frames(), static_cast<int64_t>(1500));
 
     // A missing file keeps its clip, so saving again does not drop it.
     MultiWavGenerator missing;
     CHECK(missing.load(R"({"channel2_clips":[{"path":"assets/audio/gone.wav","start":7,"offset":3,"length":9}]})"));
-    CHECK_EQ(missing.arrangement().clips(1).size(), static_cast<size_t>(1));
-    CHECK_EQ(missing.arrangement().clips(1)[0].frames(), static_cast<int64_t>(0));
-    CHECK(!missing.arrangement().error(1).empty());
+    CHECK_EQ(missing.arrangement().clip_count(1), 1);
+    CHECK_EQ(missing.arrangement().clip(1, 0).frames(), static_cast<int64_t>(0));
+    CHECK(!missing.arrangement().clip(1, 0).error.empty());
     CHECK(missing.save().find("\"length\":9") != std::string::npos);
 
     tracks.remove(0, 0);
-    CHECK_EQ(tracks.clips(0).size(), static_cast<size_t>(1));
+    CHECK_EQ(tracks.clip_count(0), 1);
     reset_transport();
 }
 
@@ -388,10 +390,10 @@ TEST(multi_wav_clip_can_move_between_lanes) {
     tracks.trim_end(0, 0, 160);
     const int moved = tracks.move_to_channel(0, 0, 1, 240);
     CHECK_EQ(moved, 0);
-    CHECK(tracks.clips(0).empty());
-    CHECK_EQ(tracks.clips(1).size(), static_cast<size_t>(1));
-    const ArrangedWavClip& clip = tracks.clips(1)[0];
-    CHECK(clip.path == kDefaultWavPath);
+    CHECK(tracks.clip_count(0) == 0);
+    CHECK_EQ(tracks.clip_count(1), 1);
+    const ArrangedWavClip& clip = tracks.clip(1, 0);
+    CHECK(clip.label == kDefaultWavPath);
     CHECK_EQ(clip.start, static_cast<int64_t>(240));
     CHECK_EQ(clip.offset, static_cast<int64_t>(20));
     CHECK_EQ(clip.frames(), static_cast<int64_t>(40));
@@ -406,7 +408,7 @@ TEST(multi_wav_has_a_pin_and_lane_per_channel) {
     CHECK_EQ(node.input_count(), 0);
     CHECK(!node.needs_control_lock());
     for (int ch = 0; ch < 4; ++ch) {
-        CHECK(node.arrangement().clips(ch).empty());
+        CHECK(node.arrangement().clip_count(ch) == 0);
     }
 
     std::string error;
@@ -440,15 +442,15 @@ TEST(multi_wav_has_a_pin_and_lane_per_channel) {
     MultiWavGenerator loaded;
     CHECK(loaded.load(saved));
     CHECK_EQ(loaded.output_count(), 6);
-    CHECK_EQ(loaded.arrangement().clips(3).size(), static_cast<size_t>(2));
-    CHECK_EQ(loaded.arrangement().clips(3)[0].frames(), static_cast<int64_t>(100));
+    CHECK_EQ(loaded.arrangement().clip_count(3), 2);
+    CHECK_EQ(loaded.arrangement().clip(3, 0).frames(), static_cast<int64_t>(100));
 
     // Fewer channels drop those clips; a removed channel's buffer, still linked until the
     // graph drops the link, plays silence.
     node.set_channel_count(2);
     CHECK_EQ(node.output_count(), 2);
     node.set_channel_count(4);
-    CHECK(node.arrangement().clips(3).empty());
+    CHECK(node.arrangement().clip_count(3) == 0);
     node.set_channel_count(2);
     std::fill(ch4.begin(), ch4.end(), 1.0f);
     run_block(node, kBlock);
@@ -464,58 +466,71 @@ TEST(multi_wav_has_a_pin_and_lane_per_channel) {
 
 TEST(midi_clip_arrangement_trims_moves_and_roundtrips) {
     MidiClipArrangement arrangement(2);
-    arrangement.set_program(1, 40);
 
+    constexpr int64_t kBeat = kTicksPerBeat;
     ArrangedMidiClip source;
     source.label = "Lead";
-    source.start = 2.0;
-    source.length = 4.0;
-    source.notes = {{60, 0.5, 1.0, 90}, {64, 2.0, 1.5, 110}};
+    source.start = 2 * kBeat;
+    source.length = 4 * kBeat;
+    source.notes = {{60, kBeat / 2, kBeat, 90}, {64, 2 * kBeat, 3 * kBeat / 2, 110}};
     CHECK_EQ(arrangement.add(0, source), 0);
+    arrangement.set_program(0, 0, 40);
 
-    arrangement.trim_start(0, 0, 3.0);
-    const ArrangedMidiClip& trimmed = arrangement.clips(0)[0];
-    CHECK_NEAR(trimmed.start, 3.0, 1e-9);
-    CHECK_NEAR(trimmed.offset, 1.0, 1e-9);
-    CHECK_NEAR(trimmed.length, 3.0, 1e-9);
-    CHECK_NEAR(trimmed.timeline_beat(2.0), 4.0, 1e-9);
-    CHECK_NEAR(trimmed.source_beat(4.0), 2.0, 1e-9);
-    arrangement.trim_end(0, 0, 4.0);
-    CHECK_NEAR(arrangement.clips(0)[0].length, 1.0, 1e-9);
+    arrangement.trim_start(0, 0, 3 * kBeat);
+    const ArrangedMidiClip& trimmed = arrangement.clip(0, 0);
+    CHECK_EQ(trimmed.start, 3 * kBeat);
+    CHECK_EQ(trimmed.offset, kBeat);
+    CHECK_EQ(trimmed.length, 3 * kBeat);
+    CHECK_EQ(trimmed.timeline_tick(2 * kBeat), 4 * kBeat);
+    CHECK_EQ(trimmed.source_tick(4 * kBeat), 2 * kBeat);
+    arrangement.trim_end(0, 0, 4 * kBeat);
+    CHECK_EQ(arrangement.clip(0, 0).length, kBeat);
 
     const int duplicate = arrangement.duplicate(0, 0);
     CHECK_EQ(duplicate, 1);
-    CHECK_NEAR(arrangement.clips(0)[duplicate].start, 4.0, 1e-9);
-    CHECK_EQ(arrangement.move_to_channel(0, 0, 1, 6.0), 0);
-    CHECK_EQ(arrangement.clips(0).size(), static_cast<size_t>(1));
-    CHECK_NEAR(arrangement.clips(0)[0].start, 4.0, 1e-9);
-    CHECK_NEAR(arrangement.clips(1)[0].start, 6.0, 1e-9);
-    CHECK_NEAR(arrangement.clips(1)[0].offset, 1.0, 1e-9);
-    CHECK_EQ(arrangement.program(1), 40);
+    CHECK_EQ(arrangement.clip(0, duplicate).start, 4 * kBeat);
+    CHECK_EQ(arrangement.move_to_channel(0, 0, 1, 6 * kBeat), 0);
+    CHECK_EQ(arrangement.clip_count(0), 1);
+    CHECK_EQ(arrangement.clip(0, 0).start, 4 * kBeat);
+    CHECK_EQ(arrangement.clip(1, 0).start, 6 * kBeat);
+    CHECK_EQ(arrangement.clip(1, 0).offset, kBeat);
+    CHECK_EQ(arrangement.clip(0, 0).program, 40);
+    CHECK_EQ(arrangement.clip(1, 0).program, 40);
 
+    // Saved in beats, loaded back to the same ticks.
+    const std::string saved = arrangement.save();
+    CHECK(saved.find("\"start\":6.000000") != std::string::npos);
     MidiClipArrangement loaded;
-    CHECK(loaded.load(arrangement.save()));
+    CHECK(loaded.load(saved));
     CHECK_EQ(loaded.channel_count(), 2);
-    CHECK_EQ(loaded.program(1), 40);
-    CHECK_EQ(loaded.clips(1).size(), static_cast<size_t>(1));
-    CHECK(loaded.clips(1)[0].label == "Lead");
-    CHECK_EQ(loaded.clips(1)[0].notes.size(), static_cast<size_t>(2));
-    CHECK_NEAR(loaded.clips(1)[0].notes[1].start, 2.0, 1e-6);
+    CHECK_EQ(loaded.clip_count(1), 1);
+    CHECK_EQ(loaded.clip(1, 0).program, 40);
+    CHECK(loaded.clip(1, 0).label == "Lead");
+    CHECK_EQ(loaded.clip(1, 0).start, 6 * kBeat);
+    CHECK_EQ(loaded.clip(1, 0).notes.size(), static_cast<size_t>(2));
+    CHECK_EQ(loaded.clip(1, 0).notes[0].start, kBeat / 2);
+    CHECK_EQ(loaded.clip(1, 0).notes[1].duration, 3 * kBeat / 2);
+
+    // Patches from when the program belonged to the channel give it to the channel's clips.
+    MidiClipArrangement legacy;
+    CHECK(legacy.load(R"({"channels":1,"channel1_program":12,"channel1_clips":[{"label":"x","start":0.0,"offset":0.0,"length":1.0,"notes":[]}]})"));
+    CHECK_EQ(legacy.clip(0, 0).program, 12);
 }
 
 TEST(midi_clip_arrangement_edits_piano_roll_notes) {
+    constexpr int64_t kBeat = kTicksPerBeat;
     MidiClipArrangement arrangement(1);
     ArrangedMidiClip clip;
     clip.label = "MIDI Track";
-    clip.length = 4.0;
+    clip.length = 4 * kBeat;
     const int index = arrangement.add(0, clip);
 
-    const MidiClipNote note{64, 4.0, 1.0, 100};
+    const MidiClipNote note{64, 4 * kBeat, kBeat, 100};
     arrangement.edit_note(0, index, note, true);
-    CHECK_EQ(arrangement.clips(0)[index].notes.size(), static_cast<size_t>(1));
-    CHECK_NEAR(arrangement.clips(0)[index].length, 5.0, 1e-9);
+    CHECK_EQ(arrangement.clip(0, index).notes.size(), static_cast<size_t>(1));
+    CHECK_EQ(arrangement.clip(0, index).length, 5 * kBeat);
     arrangement.edit_note(0, index, note, false);
-    CHECK(arrangement.clips(0)[index].notes.empty());
+    CHECK(arrangement.clip(0, index).notes.empty());
 }
 
 TEST(multi_midi_has_channel_outputs_and_persists_instruments) {
@@ -526,18 +541,17 @@ TEST(multi_midi_has_channel_outputs_and_persists_instruments) {
     CHECK_EQ(node.input_count(), 0);
     CHECK(!node.needs_control_lock());
 
-    node.arrangement().set_program(0, 73);
     ArrangedMidiClip clip;
     clip.label = "Flute line";
-    clip.length = 2.0;
-    clip.notes = {{72, 0.0, 1.0, 100}};
-    node.arrangement().add(0, clip);
+    clip.length = 2 * kTicksPerBeat;
+    clip.notes = {{72, 0, kTicksPerBeat, 100}};
+    node.arrangement().set_program(0, node.arrangement().add(0, clip), 73);
 
     MultiMidiGenerator loaded;
     CHECK(loaded.load(node.save()));
-    CHECK_EQ(loaded.arrangement().program(0), 73);
-    CHECK_EQ(loaded.arrangement().clips(0).size(), static_cast<size_t>(1));
-    CHECK_EQ(loaded.arrangement().clips(0)[0].notes[0].pitch, 72);
+    CHECK_EQ(loaded.arrangement().clip_count(0), 1);
+    CHECK_EQ(loaded.arrangement().clip(0, 0).program, 73);
+    CHECK_EQ(loaded.arrangement().clip(0, 0).notes[0].pitch, 72);
     loaded.set_channel_count(99);
     CHECK_EQ(loaded.channel_count(), MultiMidiGenerator::kMaxChannels);
     CHECK_EQ(loaded.output_count(), MultiMidiGenerator::kMaxChannels);
@@ -545,13 +559,15 @@ TEST(multi_midi_has_channel_outputs_and_persists_instruments) {
 
 TEST(midi_clip_player_renders_soundfont_notes) {
     std::string error;
-    auto rack = std::make_unique<MidiSynthRack>(
-        "third_party/fluidsynth/sf2/VintageDreamsWaves-v2.sf2", 1, 48000.0f, error);
+    std::vector<std::unique_ptr<MidiSynth>> synths;
+    synths.push_back(std::make_unique<FluidMidiSynth>(
+        "third_party/fluidsynth/sf2/VintageDreamsWaves-v2.sf2", 48000.0f, error));
     CHECK(error.empty());
+    auto rack = std::make_unique<MidiSynthRack>(std::move(synths));
     CHECK_EQ(rack->channel_count(), 1);
 
     MidiClipSchedule schedule;
-    schedule.programs = {0};
+    schedule.programs = {{0}};
     schedule.spans.resize(1);
     schedule.spans[0].push_back({0.0, 1.0, 60, 100});
     schedule.events.resize(1);
@@ -595,14 +611,15 @@ TEST(clip_edits_snap_to_the_grid_and_to_other_clips) {
     WavClipArrangement arrangement(2);
     ContainerWav library(kSampleRate);
     ArrangedWavClip clip;
-    clip.path = kDefaultWavPath;
+    clip.label = kDefaultWavPath;
     clip.wav = library.get(kDefaultWavPath).wav;
     CHECK(clip.wav != nullptr);
     clip.start = 30500;
     clip.length = 10000;
     arrangement.add(1, clip);
 
-    const ClipSnap snap{arrangement, grid, kSampleRate, 800};
+    const FrameTimebase frames(kSampleRate);
+    const ClipSnap snap{arrangement, grid, frames, 800.0 / kSampleRate};
     CHECK_EQ(snap.edge(6100), static_cast<int64_t>(6000));
     CHECK_EQ(snap.edge(8900), static_cast<int64_t>(6000));
     CHECK_EQ(snap.edge(9100), static_cast<int64_t>(12000));
@@ -884,7 +901,7 @@ TEST(eq_three_band_runs) {
 
 TEST(reverb_mix_changes_output) {
     SimpleReverb rev;
-    // Feed a short burst, then silence — tails should remain in later frames.
+    // Feed a short burst, then silence � tails should remain in later frames.
     std::vector<float> block(4096, 0.0f);
     for (size_t i = 0; i < 64; ++i) {
         block[i] = (i % 2 == 0) ? 0.8f : -0.8f;
@@ -924,7 +941,7 @@ TEST(dry_wet_mix_blends_slots) {
     auto compiled = g.compile();
     CHECK(compiled);
     CHECK(proc.process(*compiled, live.data(), output.data(), block));
-    // 0.5 * (0.25 + ~0.5) ≈ 0.375
+    // 0.5 * (0.25 + ~0.5) � 0.375
     CHECK_NEAR(output[0], 0.375f, 0.04f);
 }
 

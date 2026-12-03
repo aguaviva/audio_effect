@@ -1,27 +1,17 @@
 #include "multi_midi_generator.hpp"
 
+#include "dsp/fluid_midi_synth.hpp"
 #include "dsp/module_json.hpp"
-#include "dsp/transport.hpp"
 #include "imgui.h"
 #include "model/tempo_grid.hpp"
 #include "ui/message_box.hpp"
-#include "ui/timeline.hpp"
-#include "ui/timeline_group.hpp"
-#include "ui/transport_controls.hpp"
 
 #include <algorithm>
-#include <array>
-#include <cstdio>
 #include <cstring>
+#include <memory>
 #include <utility>
 
 namespace {
-
-const char* const kChannelPins[] = {
-    "ch 1", "ch 2", "ch 3", "ch 4", "ch 5", "ch 6", "ch 7", "ch 8",
-    "ch 9", "ch 10", "ch 11", "ch 12", "ch 13", "ch 14", "ch 15", "ch 16"};
-static_assert(std::size(kChannelPins) == MultiMidiGenerator::kMaxChannels,
-              "one name per MIDI output");
 
 bool same_grid(const TempoGrid& a, const TempoGrid& b) {
     if (a.numerator() != b.numerator() || a.denominator() != b.denominator() ||
@@ -37,58 +27,61 @@ bool same_grid(const TempoGrid& a, const TempoGrid& b) {
     return true;
 }
 
-} // namespace
-
-MultiMidiGenerator::MultiMidiGenerator()
-    : arrangement_(kDefaultChannels), outputs_(arrangement_.channel_count()) {
-    sync();
-}
-
-void MultiMidiGenerator::get_inputs(int* count, const char* const** str) const {
-    *count = 0;
-    *str = nullptr;
-}
-
-void MultiMidiGenerator::get_outputs(int* count, const char* const** str) const {
-    *count = outputs_.load(std::memory_order_relaxed);
-    *str = kChannelPins;
-}
-
-void MultiMidiGenerator::set_channel_count(int channels) {
-    arrangement_.set_channel_count(std::clamp(channels, 1, kMaxChannels));
-    outputs_.store(arrangement_.channel_count(), std::memory_order_relaxed);
-    if (!soundfont_path_.empty()) {
-        std::string error;
-        auto rack = std::make_unique<MidiSynthRack>(soundfont_path_,
-                                                    arrangement_.channel_count(),
-                                                    static_cast<float>(kSampleRate), error);
-        if (error.empty()) {
-            player_.publish_rack(std::move(rack));
-            error_.clear();
-        } else {
-            error_ = std::move(error);
+// The MIDI channel playing program in a lane's synth, giving it the next free one the first
+// time; programs[c] is the program on channel c, or -1. Past the 15 melodic channels, programs
+// share them.
+int midi_channel_for(std::vector<int>& programs, int program, int& used_channels) {
+    for (int c = 0; c < MidiClipSchedule::kMidiChannels; ++c) {
+        if (programs[static_cast<size_t>(c)] == program) {
+            return c;
         }
     }
-    sync();
+    constexpr int kMelodic = MidiClipSchedule::kMidiChannels - 1;
+    const int slot = used_channels++ % kMelodic;
+    const int c = slot < MidiClipSchedule::kPercussionChannel ? slot : slot + 1;
+    programs[static_cast<size_t>(c)] = program;
+    return c;
 }
 
-bool MultiMidiGenerator::set_soundfont(const std::string& path) {
-    if (path.empty()) {
-        soundfont_path_.clear();
+} // namespace
+
+MultiMidiGenerator::MultiMidiGenerator() { sync(); }
+
+bool MultiMidiGenerator::rebuild_rack() {
+    if (soundfont_path_.empty()) {
         error_.clear();
         player_.publish_rack(nullptr);
         return true;
     }
-    std::string error;
-    auto rack = std::make_unique<MidiSynthRack>(path, arrangement_.channel_count(),
-                                                static_cast<float>(kSampleRate), error);
-    if (!error.empty()) {
-        error_ = std::move(error);
+    std::vector<std::unique_ptr<MidiSynth>> synths;
+    for (int channel = 0; channel < arrangement_.channel_count(); ++channel) {
+        std::string error;
+        auto synth = std::make_unique<FluidMidiSynth>(soundfont_path_,
+                                                      static_cast<float>(kSampleRate), error);
+        if (!error.empty()) {
+            error_ = std::move(error);
+            return false;
+        }
+        synths.push_back(std::move(synth));
+    }
+    player_.publish_rack(std::make_unique<MidiSynthRack>(std::move(synths)));
+    error_.clear();
+    return true;
+}
+
+void MultiMidiGenerator::channel_count_changed() {
+    if (!soundfont_path_.empty()) {
+        rebuild_rack();
+    }
+}
+
+bool MultiMidiGenerator::set_soundfont(const std::string& path) {
+    std::string previous = std::move(soundfont_path_);
+    soundfont_path_ = path;
+    if (!rebuild_rack()) {
+        soundfont_path_ = std::move(previous);
         return false;
     }
-    player_.publish_rack(std::move(rack));
-    soundfont_path_ = path;
-    error_.clear();
     return true;
 }
 
@@ -105,26 +98,30 @@ void MultiMidiGenerator::sync() {
 
     MidiClipSchedule schedule;
     schedule.grid = grid;
-    schedule.programs.reserve(static_cast<size_t>(arrangement_.channel_count()));
+    schedule.programs.resize(static_cast<size_t>(arrangement_.channel_count()));
     schedule.spans.resize(static_cast<size_t>(arrangement_.channel_count()));
     schedule.events.resize(static_cast<size_t>(arrangement_.channel_count()));
     for (int channel = 0; channel < arrangement_.channel_count(); ++channel) {
-        schedule.programs.push_back(arrangement_.program(channel));
+        auto& programs = schedule.programs[static_cast<size_t>(channel)];
         auto& spans = schedule.spans[static_cast<size_t>(channel)];
         auto& events = schedule.events[static_cast<size_t>(channel)];
-        for (const ArrangedMidiClip& clip : arrangement_.clips(channel)) {
-            const double clip_source_end = clip.offset + clip.length;
+        programs.assign(MidiClipSchedule::kMidiChannels, -1);
+        int used_channels = 0;
+        for (int index = 0; index < arrangement_.clip_count(channel); ++index) {
+            const ArrangedMidiClip& clip = arrangement_.clip(channel, index);
+            const int midi_channel = midi_channel_for(programs, clip.program, used_channels);
+            const int64_t clip_source_end = clip.offset + clip.length;
             for (const MidiClipNote& note : clip.notes) {
-                const double source_start = std::max(note.start, clip.offset);
-                const double source_end = std::min(note.start + note.duration, clip_source_end);
+                const int64_t source_start = std::max(note.start, clip.offset);
+                const int64_t source_end = std::min(note.start + note.duration, clip_source_end);
                 if (source_start >= source_end) {
                     continue;
                 }
-                const double start = clip.timeline_beat(source_start);
-                const double end = clip.timeline_beat(source_end);
-                spans.push_back({start, end, note.pitch, note.velocity});
-                events.push_back({start, note.pitch, note.velocity, true});
-                events.push_back({end, note.pitch, 0, false});
+                const double start = ticks_to_beats(clip.timeline_tick(source_start));
+                const double end = ticks_to_beats(clip.timeline_tick(source_end));
+                spans.push_back({start, end, note.pitch, note.velocity, midi_channel});
+                events.push_back({start, note.pitch, note.velocity, true, midi_channel});
+                events.push_back({end, note.pitch, 0, false, midi_channel});
             }
         }
         std::stable_sort(events.begin(), events.end(),
@@ -151,35 +148,21 @@ bool MultiMidiGenerator::load(const std::string& json) {
     if (!arrangement_.load(json)) {
         return false;
     }
-    editor_.close_piano_roll();
-    outputs_.store(arrangement_.channel_count(), std::memory_order_relaxed);
-    std::string path;
-    module_json::read(json, "soundfont_path", path);
+    editor_.close_piano_rolls();
+    update_outputs();
+    // A SoundFont that does not load keeps its path, so saving again does not lose it.
     soundfont_path_.clear();
-    player_.publish_rack(nullptr);
-    if (!path.empty()) {
-        if (!set_soundfont(path)) {
-            soundfont_path_ = path;
-        }
+    module_json::read(json, "soundfont_path", soundfont_path_);
+    if (!rebuild_rack()) {
+        player_.publish_rack(nullptr);
     }
     sync();
     return true;
 }
 
 bool MultiMidiGenerator::render() {
-    bool changed = false;
     player_.collect();
-    transport_controls(true);
-
-    int channels = arrangement_.channel_count();
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Channels");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x));
-    if (ImGui::InputInt("##channels", &channels)) {
-        set_channel_count(channels);
-        changed = true;
-    }
+    bool changed = render_channel_controls();
 
     const std::string picked = soundfont_picker_.poll();
     if (!picked.empty()) {
@@ -212,40 +195,18 @@ bool MultiMidiGenerator::render() {
     return changed;
 }
 
-void MultiMidiGenerator::render_window() {
-    editor_.render_window(arrangement_);
-    sync();
+void MultiMidiGenerator::draw_windows(int node_id) { editor_.render_window(arrangement_, node_id); }
+
+const char* MultiMidiGenerator::timeline_help() const {
+    return "Copy a track from a MIDI node, then paste it here. Drag clips to arrange them or "
+           "between channels; drag their edges to trim. Ctrl+C / X / V / D copy, cut, paste and "
+           "duplicate; Delete removes. Double-click a clip to edit its notes. Clips follow the "
+           "shared project tempo.";
 }
 
-bool MultiMidiGenerator::render_timeline(Timeline& timeline, const char* title) {
-    char note[48];
-    std::snprintf(note, sizeof(note), "%d %s", arrangement_.channel_count(),
-                  arrangement_.channel_count() == 1 ? "channel" : "channels");
-    timeline_title_row(
-        timeline, title,
-        "Copy a track from a MIDI node, then paste it here. Drag clips to arrange them or "
-        "between channels; drag their edges to trim. Ctrl+C / X / V / D copy, cut, paste and "
-        "duplicate; Delete removes. Double-click a clip to edit its notes. Clips follow the "
-        "shared project tempo.",
-        note);
-    editor_.draw(timeline, arrangement_);
-    sync();
-    return true;
-}
+void MultiMidiGenerator::draw_lanes(Timeline& timeline) { editor_.draw(timeline, arrangement_); }
 
-void MultiMidiGenerator::process(const float* const* /*inputs*/, int /*input_count*/,
-                                 size_t sample_count, float /*sample_rate*/) {
-    std::array<float*, kMaxOutputs> outputs;
-    for (int channel = 0; channel < kMaxOutputs; ++channel) {
-        outputs[static_cast<size_t>(channel)] = output_buffer(channel);
-    }
-    if (!transport().block_playing()) {
-        for (float* output : outputs) {
-            if (output) {
-                std::fill(output, output + sample_count, 0.0f);
-            }
-        }
-        return;
-    }
-    player_.render(outputs.data(), kMaxOutputs, transport().block_frame(), sample_count / 2);
+void MultiMidiGenerator::play(float* const* outputs, int output_count, int64_t frame,
+                              size_t frames) {
+    player_.render(outputs, output_count, frame, frames);
 }

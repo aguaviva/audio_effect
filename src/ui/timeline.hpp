@@ -14,7 +14,7 @@
 //     timeline.End();
 //     if (timeline.Seeked(&seconds)) { ... }
 //
-// Pressing the ruler or a lane moves the cursor there. The wheel zooms about the mouse,
+// Pressing the ruler moves the cursor there. The wheel zooms about the mouse,
 // Shift+wheel scrolls in time, and the wheel over the headers scrolls through the tracks.
 // What lanes hold is drawn by the lane modules (timeline_wav_lane, timeline_note_lane,
 // timeline_band_lane) through the geometry below.
@@ -25,7 +25,7 @@ public:
 
     void Begin(const char* id, double cursor, ImVec2 size = ImVec2(0.0f, 0.0f));
     void End();
-    // Where the ruler or a lane was pressed or dragged to this frame.
+    // Where the ruler was pressed or dragged to this frame.
     bool Seeked(double* seconds) const;
 
     // Leaves the ImGui cursor in the new track's header for its widgets.
@@ -34,12 +34,10 @@ public:
     // One line of text: a row naming the tracks under it.
     static float TitleHeight();
 
-    // The current track's lane as a button. A track that uses a press itself (to drag a clip,
-    // say) claims it, and the cursor stays.
+    // The current track's lane as a button.
     bool LaneActivated() const { return lane_activated_; }
     bool LaneActive() const { return lane_active_; }
     bool LaneHovered() const { return lane_hovered_; }
-    void ClaimLane() { lane_claimed_ = true; }
     // Time under the mouse, never negative.
     double MouseSeconds() const;
     double SecondsPerPixel() const { return seconds_per_pixel_; }
@@ -91,5 +89,4 @@ private:
     bool lane_activated_ = false;
     bool lane_active_ = false;
     bool lane_hovered_ = false;
-    bool lane_claimed_ = false;
 };

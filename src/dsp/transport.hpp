@@ -20,8 +20,10 @@ public:
     void play();
     void pause();
     void seek(int64_t frame);
+    void seek_seconds(double seconds);
     bool playing() const;
     int64_t position() const;
+    double seconds() const; // position(), in seconds
 
     // Audio thread.
     void begin_block();

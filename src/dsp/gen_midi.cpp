@@ -9,9 +9,10 @@
 #include "imgui.h"
 #include "model/midi_import.hpp"
 #include "model/clip_arrangement_midi.hpp"
-#include "model/clip_clipboard_midi.hpp"
+#include "model/clip_clipboard.hpp"
 #include "model/tempo_grid.hpp"
 #include "ui/message_box.hpp"
+#include "ui/song_piano_roll.hpp"
 #include "ui/timeline.hpp"
 #include "ui/timeline_group.hpp"
 #include "ui/timeline_note_lane.hpp"
@@ -197,13 +198,15 @@ void Midi::copy_track(int track) {
     clip.label = track_names_[track].empty()
                      ? "Track " + std::to_string(track + 1)
                      : track_names_[track];
-    clip.length = 0.0;
+    clip.length = 0;
     for (const audio_effect::PianoRollNote& note : roll.GetNotes()) {
-        clip.notes.push_back({note.pitch, note.startBeat, note.duration, note.velocity});
-        clip.length = std::max<double>(clip.length, note.startBeat + note.duration);
+        const MidiClipNote copied{note.pitch, beats_to_ticks(note.startBeat),
+                                  beats_to_ticks(note.duration), note.velocity};
+        clip.notes.push_back(copied);
+        clip.length = std::max(clip.length, copied.start + copied.duration);
     }
     clip.length = std::max(clip.length, MidiClipArrangement::kMinimumLength);
-    clip_clipboard_midi::copy(clip);
+    clip_clipboard::copy(clip);
 }
 
 bool Midi::render_timeline(Timeline& timeline, const char* title) {
@@ -245,9 +248,8 @@ bool Midi::render_timeline(Timeline& timeline, const char* title) {
     return true;
 }
 
-void Midi::render_window() {
+void Midi::render_window(int node_id) {
     sequencer_.collect();
-    const TempoGrid& grid = song_grid();
     for (int channel = 0; channel < kTracks; ++channel) {
         if (!piano_roll_open_[channel]) {
             continue;
@@ -255,21 +257,15 @@ void Midi::render_window() {
 
         const std::string& name = track_names_[channel];
         char title[192];
-        std::snprintf(title, sizeof(title), "Piano Roll - Track %d%s%s###midi_piano_%p_%d",
-                      channel + 1, name.empty() ? "" : ": ", name.c_str(),
-                      static_cast<void*>(this), channel);
+        std::snprintf(title, sizeof(title), "Piano Roll - Track %d%s%s###midi_piano_%d_%d",
+                      channel + 1, name.empty() ? "" : ": ", name.c_str(), node_id, channel);
         ImGui::SetNextWindowSize(ImVec2(1000.0f, 600.0f), ImGuiCond_FirstUseEver);
         if (ImGui::Begin(title, &piano_roll_open_[channel])) {
             transport_row();
             ImGui::SameLine();
             ImGui::Checkbox("Follow playhead", &follow_playhead_);
-            audio_effect::PianoRollEditor& roll = piano_rolls_[channel];
-            roll.SetTimeSignature(grid.numerator(), grid.denominator());
-            roll.SetTempoMap(grid.tempo_map());
-            roll.SetGridDivision(grid.division());
-            roll.SetPlayheadSeconds(static_cast<float>(transport().position()) / kSampleRate);
-            roll.SetFollowPlayhead(follow_playhead_);
-            roll.Render("##piano_roll", ImVec2(0.0f, 520.0f));
+            piano_rolls_[channel].SetFollowPlayhead(follow_playhead_);
+            render_song_piano_roll(piano_rolls_[channel]);
         }
         ImGui::End();
     }

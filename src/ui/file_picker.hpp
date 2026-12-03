@@ -12,13 +12,15 @@ class FileBrowser;
 void open_browser_near_path(ImGui::FileBrowser& browser, const char* path_hint,
                             bool enter_filename = false);
 
-// Picks a file to open: the ImGui file browser on desktop, an upload from the user's machine
-// on the web. The owner calls poll() every frame while drawing.
+// Picks a file to open in the ImGui file browser. The owner calls poll() every frame while
+// drawing.
 class FilePicker {
 public:
+    // extension, such as ".wav", filters the files shown, in either case.
     FilePicker(const char* title, const char* extension);
     ~FilePicker();
 
+    // Shows the browser in current_path's directory.
     void open(const std::string& current_path);
     // The picked path, once; empty otherwise.
     std::string poll();
@@ -26,9 +28,5 @@ public:
 private:
     std::string title_;
     std::string extension_;
-#ifdef __EMSCRIPTEN__
-    std::string upload_dir_;
-#else
     std::unique_ptr<ImGui::FileBrowser> browser_; // created on first open; it scans a directory
-#endif
 };
